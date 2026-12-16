@@ -24,7 +24,7 @@ h1{font-size:27px;letter-spacing:-.6px;margin:3px 0 2px}.sub{font-size:13px;colo
 button.refresh,.locationbtn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:8px 10px;font-weight:700;font-size:12px}.locationbtn{display:inline-flex;align-items:center;gap:5px}.locationbtn.on{border-color:#3f7fb4;background:#12304e}.locationbtn svg{width:15px;height:15px}.distance{color:#b8cbe0}
 footer{color:var(--muted);font-size:11px;line-height:1.45;text-align:center;margin-top:18px}a{color:var(--accent)}
 
-[hidden]{display:none!important}.resorts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0}.resorts button{font:700 14px system-ui;padding:12px 8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--muted)}.resorts button[aria-pressed="true"]{background:#173657;border-color:#4a83b7;color:var(--text)}
+[hidden]{display:none!important}@media(max-width:680px){nav.resorts{grid-template-columns:repeat(2,minmax(0,1fr))}}.resorts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:14px 0}.resorts button{font:700 14px system-ui;padding:12px 8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--muted)}.resorts button[aria-pressed="true"]{background:#173657;border-color:#4a83b7;color:var(--text)}
 #disney-world h2{font-size:23px;margin:18px 0 7px}#disney-world .lead{color:var(--muted);font-size:13px;line-height:1.5}#disney-world .headrow{display:flex;gap:12px;align-items:center;justify-content:space-between}#disney-world .headrow button{flex-shrink:0}
 .wait-controls{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.wait-controls label{display:grid;gap:5px;font-size:12px;font-weight:700;flex:1;min-width:140px;color:var(--muted)}.wait-controls label:first-child{flex-basis:100%}.wait-controls input,.wait-controls select{font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);width:100%}.wait-list{display:grid;gap:9px}.wait-ride{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:15px;display:flex;justify-content:space-between;align-items:center;gap:14px}.wait-ride strong{font-size:16px}.wait-value{font-weight:800;font-size:22px;white-space:nowrap;color:var(--good)}.wait-value.unavailable{font-size:12px;color:var(--muted);white-space:normal;text-align:right}.wait-ride small{display:block;font-size:10px;color:var(--muted);margin-top:5px}.wait-message{font-size:12px;line-height:1.5;color:var(--muted)}#wait-refresh:disabled{opacity:.6;cursor:wait}
 </style>
@@ -34,7 +34,7 @@ footer{color:var(--muted);font-size:11px;line-height:1.45;text-align:center;marg
 <h1>DLR Best Bet</h1>
 <div class="sub">Popular rides with unusually reasonable waits rise to the top.</div>
 
-<nav class="resorts" aria-label="Resort"><button type="button" id="resort-dlr" aria-pressed="true" aria-controls="dlr-content">Disneyland Resort</button><button type="button" id="resort-wdw" aria-pressed="false" aria-controls="disney-world">Disney World</button><button type="button" id="resort-epic" aria-pressed="false" aria-controls="disney-world">Epic Universe</button></nav><div id="dlr-content">
+<nav class="resorts" aria-label="Resort"><button type="button" id="resort-dlr" aria-pressed="true" aria-controls="dlr-content">Disneyland Resort</button><button type="button" id="resort-wdw" aria-pressed="false" aria-controls="disney-world">Disney World</button><button type="button" id="resort-epic" aria-pressed="false" aria-controls="disney-world">Epic Universe</button><button type="button" id="resort-ush" aria-pressed="false" aria-controls="disney-world">Universal Studios Hollywood</button></nav><div id="dlr-content">
 <div class="seg">
 <button class="active" data-park="dl">Disneyland</button>
 <button data-park="dca">DCA</button>
@@ -165,7 +165,7 @@ footer{color:var(--muted);font-size:11px;line-height:1.45;text-align:center;marg
 Best Bet favors popular attractions with shorter waits. Best nearby adds straight-line proximity from your phone. Tap Filters to combine preferences such as Indoor + Mixed.
 </div>
 
-<p id="world-credit" class="wait-message" style="margin-top:16px">Posted waits can change. Missing waits are never treated as zero. All times Eastern. <a href="https://www.themeparks.wiki/" target="_blank" rel="noopener">Powered by ThemeParks.wiki</a> <span>· <a href="https://disneyworld.disney.go.com/plan/my-disney-experience/mobile-apps/" target="_blank" rel="noopener">My Disney Experience</a></span></p><noscript>Enable JavaScript to load live waits.</noscript>
+<p id="world-credit" class="wait-message" style="margin-top:16px">Posted waits can change. Missing waits are never treated as zero. All times <span id="wait-zone">Eastern</span>. <a href="https://www.themeparks.wiki/" target="_blank" rel="noopener">Powered by ThemeParks.wiki</a> <span>· <a href="https://disneyworld.disney.go.com/plan/my-disney-experience/mobile-apps/" target="_blank" rel="noopener">My Disney Experience</a></span></p><noscript>Enable JavaScript to load live waits.</noscript>
 <footer>
 Live data from <a href="https://www.themeparks.wiki/" target="_blank" rel="noopener">ThemeParks.wiki</a>.
 Unofficial and not affiliated with Disney.
@@ -410,7 +410,7 @@ function render(){
          ${extraMeta}
          ${dist!=null?`<span class="distance">${esc(formatDistance(dist))}</span>`:""}
          <span>${esc(x.status==="OPERATING"?"Open":x.status||"Unknown")}</span>
-         ${x.world && Number.isFinite(Date.parse(x.lastUpdated)) ? `<span>Last change ${esc(new Date(x.lastUpdated).toLocaleString("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))} ET</span>` : ""}
+         ${x.world && Number.isFinite(Date.parse(x.lastUpdated)) ? `<span>Last change ${esc(new Date(x.lastUpdated).toLocaleString("en-US",{timeZone:resort==='ush'?'America/Los_Angeles':'America/New_York',month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))} ${resort==='ush'?'PT':'ET'}</span>` : ""}
        </div>
      </div>
      <div class="wait"><div class="mins ${cls(w)}">${w==null?"—":w}</div><div class="unit">${w==null?"no posted wait":"minutes"}</div></div>
@@ -573,16 +573,16 @@ load();
   const park = el('wait-park'), message = el('wait-message');
   const cache = new Map(); let controller, switched, pendingPark, busy = false, failed = false;
   const epicPark = ['12dbb85b-265f-44e6-bccf-f1faa17211fc', 'Universal Epic Universe'];
-  const hashes = {dlr:'#disneyland', wdw:'#disney-world', epic:'#epic-universe'};
+  const hashes = {dlr:'#disneyland', wdw:'#disney-world', epic:'#epic-universe', ush:'#universal-hollywood'};
   const disneyLead = el('disney-world').querySelector('.lead').textContent;
   let previousPark;
-  const time = value => new Date(value).toLocaleTimeString('en-US', {timeZone:'America/New_York',hour:'numeric',minute:'2-digit'});
+  const time = value => new Date(value).toLocaleTimeString('en-US', {timeZone:resort==='ush'?'America/Los_Angeles':'America/New_York',hour:'numeric',minute:'2-digit'});
   function displayEntry(){
     if(!world)return;
     worldEntry=cache.get(park.value);
     if(worldEntry){
       const stale=Date.now()-worldEntry.fetched>180000;
-      message.textContent=(failed||stale?'Showing previous data. ':'')+'Checked '+time(worldEntry.fetched)+' ET.'+(stale?' Data may be outdated.':'');
+      message.textContent=(failed||stale?'Showing previous data. ':'')+'Checked '+time(worldEntry.fetched)+(resort==='ush'?' PT.':' ET.')+(stale?' Data may be outdated.':'');
     }
     render();
   }
@@ -618,17 +618,17 @@ load();
   }
   function chooseResort(next){
     resort=next; world=next!=='dlr'; saved.resort=next;save();restoreScroll=true;
-    const epic=next==='epic';
+    const epic=next==='epic', ush=next==='ush', universal=epic||ush;
     if(world){
-      const options=epic?[epicPark]:parks;
+      const options=ush?[['bc4005c5-8c7e-41d7-b349-cdddf1796427','Universal Studios Hollywood']]:epic?[epicPark]:parks;
       park.replaceChildren(...options.map(([id,name])=>new Option(name,id)));
-      if(!epic && parks.some(([id])=>id===saved.worldPark))park.value=saved.worldPark;
+      if(!universal && parks.some(([id])=>id===saved.worldPark))park.value=saved.worldPark;
       previousPark=park.value;
-      park.parentElement.hidden=epic;
-      el('wait-title').textContent=epic?'Universal Epic Universe waits':'Disney World waits';
-      el('disney-world').querySelector('.lead').textContent=epic?'Posted standby waits refresh every minute while this tab is open.':disneyLead;
-      el('wait-search').value=(epic?saved.epicSearch:saved.search)||'';
-      el('world-credit').lastElementChild.hidden=epic;
+      park.parentElement.hidden=universal;
+      el('wait-title').textContent=universal?options[0][1]+' waits':'Disney World waits';
+      el('disney-world').querySelector('.lead').textContent=universal?'Posted standby waits refresh every minute while this tab is open.':disneyLead;
+      el('wait-search').value=(ush?saved.ushSearch:epic?saved.epicSearch:saved.search)||'';
+      el('world-credit').lastElementChild.hidden=universal;
       failed=false;message.textContent='Loading waits…';
     }
     el('dlr-content').hidden=world;el('disney-world').hidden=!world;
@@ -636,6 +636,8 @@ load();
     el('resort-dlr').setAttribute('aria-pressed',String(!world));
     el('resort-wdw').setAttribute('aria-pressed',String(next==='wdw'));
     el('resort-epic').setAttribute('aria-pressed',String(epic));
+    el('resort-ush').setAttribute('aria-pressed',String(ush));
+    el('wait-zone').textContent=ush?'Pacific':'Eastern';
     el('message').replaceChildren();restoreFilters();
     if(!userLocation && geoWatch==null && (groupHas("sort","nearby")||groupHas("sort","closest")))requestLocation();
     if(busy && (!world || pendingPark!==park.value)){switched=true;controller.abort();}
@@ -647,6 +649,7 @@ load();
   el('resort-dlr').onclick=()=>navigate('dlr');
   el('resort-wdw').onclick=()=>navigate('wdw');
   el('resort-epic').onclick=()=>navigate('epic');
+  el('resort-ush').onclick=()=>navigate('ush');
   function fromHash(){return Object.keys(hashes).find(key=>hashes[key]===location.hash) || (Object.hasOwn(hashes,saved.resort)?saved.resort:'dlr')}
   window.addEventListener('hashchange',()=>{rememberScroll();chooseResort(fromHash())});
   park.addEventListener('change',()=>{
@@ -654,7 +657,7 @@ load();
     saved.worldPark=park.value;save();restoreScroll=true;failed=false;message.textContent='Loading waits…';displayEntry();
     if(busy){switched=true;controller.abort();}else refresh();
   });
-  el('wait-search').addEventListener('input',()=>{saved[resort==='epic'?'epicSearch':'search']=el('wait-search').value;save();render()});
+  el('wait-search').addEventListener('input',()=>{saved[resort==='ush'?'ushSearch':resort==='epic'?'epicSearch':'search']=el('wait-search').value;save();render()});
   el('wait-refresh').onclick=()=>refresh(true);
   setInterval(()=>{if(world&&!document.hidden)refresh()},60000);
   document.addEventListener('visibilitychange',()=>{if(world&&!document.hidden)refresh()});
