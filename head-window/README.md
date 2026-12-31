@@ -22,7 +22,10 @@ Then open http://localhost:8000. Opening `index.html` directly will not work.
   picture gives direction; how far apart they look gives distance. A One Euro filter removes jitter.
 - `main.js` puts the 3D camera at your eye position and skews its view so the edges of the
   picture always line up with the edges of the screen (an "off-axis projection", in `applyEye`).
-- `scenes.js` lays scenes out in centimetres. `z = 0` is the glass, negative is behind it, positive sticks out.
+- `corridor.js` shows the abandoned corridor. It is real 3D geometry whose sunlight was path-traced
+  once in Blender and baked into the textures, so phones only have to draw plain images.
+  Puddles are a mirrored copy of the room seen through wet patches of floor.
+- `scenes.js` holds the Tokyo and Targets scenes. It lays scenes out in centimetres. `z = 0` is the glass, negative is behind it, positive sticks out.
 
 To add a world, load another `.glb` in `scenes.js` the way `loadTokyo` does.
 
@@ -35,8 +38,15 @@ To add a world, load another `.glb` in `scenes.js` the way `loadTokyo` does.
 The illusion is strongest with one eye closed, or filmed by a phone held at your face,
 because a flat screen can't show each eye a different picture.
 
+## Rebuilding the corridor
+
+`source/` has the Blender (5.2, `pip install bpy`) scripts, run in this order: `get.py` (downloads materials),
+`build.py` + `bake.py` (scene and light), `comp.py` (denoise and tone), `geo.py` (geometry).
+They are working scripts with paths from the machine they ran on, so expect to adjust those.
+
 ## Credits
 
+- Corridor materials and props from [Poly Haven](https://polyhaven.com), CC0
 - [Littlest Tokyo](https://www.artstation.com/glenatron) by Glen Fox, CC BY 4.0
 - [three.js](https://threejs.org), MIT. [MediaPipe](https://github.com/google-ai-edge/mediapipe), Apache 2.0
 - The effect was popularised by Johnny Chung Lee's 2007 Wii Remote head-tracking demo, which the Targets scene nods to.

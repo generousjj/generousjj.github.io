@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
 import { HeadTracker, OneEuro } from './tracker.js';
 import { loadTokyo, targets } from './scenes.js';
+import { loadCorridor } from './corridor.js';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -14,7 +15,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true })
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#2b1420');
+scene.background = new THREE.Color('#141815');
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.6;
 const camera = new THREE.PerspectiveCamera();
@@ -37,7 +38,22 @@ function applyEye() {
 
 /* ---- Scenes ---- */
 const scenes = { targets: targets() };
-let current = 'tokyo', built = null;
+const loaders = {                          // big scenes load the first time they are shown
+  corridor: () => loadCorridor(touch ? 0.75 : 1, p => { $('load').value = p; }),
+  tokyo: loadTokyo,
+};
+let current = 'corridor', built = null;
+function show(name) {
+  current = name;
+  document.querySelectorAll('[data-scene]').forEach(o => o.setAttribute('aria-pressed', o.dataset.scene === name));
+  rebuild();
+  $('load').hidden = !!scenes[name];
+  if (scenes[name] || !loaders[name]) return;
+  const loading = loaders[name]();
+  delete loaders[name];
+  loading.then(s => { scenes[name] = s; if (current === name) { rebuild(); $('load').hidden = true; } })
+    .catch(e => { console.error(e); if (current === name) show('targets'); say('That scene could not be loaded.'); });
+}
 function rebuild() {
   if (built) {
     scene.remove(built);
@@ -47,7 +63,7 @@ function rebuild() {
     });
     built = null;
   }
-  if (scenes[current]) scene.add(built = scenes[current].build(W, H));
+  if (scenes[current]) scene.add(built = scenes[current].build(W, H, renderer.domElement.height));
   $('credit').hidden = current !== 'tokyo';
 }
 function resize() {
@@ -61,7 +77,7 @@ function resize() {
 
 /* ---- Where the eye is ---- */
 let mode = 'idle';                         // idle (slow drift) | camera | manual
-let gain = 1, neutral = null, warmup = [], lastSeen = 0, distance = REST_Z;
+let gain = 1, rest = REST_Z, neutral = null, warmup = [], lastSeen = 0, distance = REST_Z;
 const fx = new OneEuro(1.2, 6), fy = new OneEuro(1.2, 6), fz = new OneEuro(0.6, 0.02);
 
 function recenter() {
@@ -87,6 +103,7 @@ const tracker = new HeadTracker($('video'), (s, now) => {
   if (!neutral) {
     warmup.push([s.tx, s.ty]);
     if (warmup.length < 12) return;
+    rest = distance;
     neutral = [0, 1].map(i => warmup.reduce((a, p) => a + p[i], 0) / warmup.length);
   }
   setGoal((tx - neutral[0]) * distance, (ty - neutral[1]) * distance, distance);
@@ -96,7 +113,7 @@ function drawDots(s) {
   const c = $('dots'), x = c.getContext('2d');
   c.width = 208; c.height = 208 * $('video').videoHeight / $('video').videoWidth || 156;
   if (!s) return;
-  x.fillStyle = '#ff9d83';
+  x.fillStyle = '#d9ff66';
   for (const p of s.eyes) { x.beginPath(); x.arc(p.x * c.width, p.y * c.height, 7, 0, 7); x.fill(); }
 }
 
@@ -127,6 +144,7 @@ function enter(m) {
   $('cam').hidden = $('showcam').hidden = m !== 'camera';
   $('full').hidden = !document.documentElement.requestFullscreen;   // not on iPhone
   recenter();
+  autoHide();
 }
 $('start').onclick = async () => {
   $('start').disabled = true;
@@ -154,16 +172,22 @@ $('showcam').onclick = () => $('showcam').setAttribute('aria-pressed', !$('cam')
 $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
 $('toggle').onclick = () => {
   const open = $('bar').hidden;
+  clearTimeout(idleTimer);
   $('bar').hidden = !open;
   $('cam').classList.toggle('off', !open || $('showcam').getAttribute('aria-pressed') !== 'true');
   $('toggle').setAttribute('aria-expanded', open);
   $('toggle').setAttribute('aria-label', open ? 'Hide controls' : 'Show controls');
 };
 for (const b of document.querySelectorAll('[data-scene]')) b.onclick = () => {
-  current = b.dataset.scene;
-  document.querySelectorAll('[data-scene]').forEach(o => o.setAttribute('aria-pressed', o === b));
-  rebuild();
+  show(b.dataset.scene);
 };
+// Get the controls out of the way once you are looking around.
+let idleTimer;
+function autoHide() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (!$('bar').hidden && !$('bar').contains(document.activeElement)) $('toggle').click(); }, 6000);
+}
+$('bar').addEventListener('pointerdown', () => setTimeout(() => { document.activeElement?.blur(); autoHide(); }, 400));
 const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => {});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && mode === 'camera') { $('video').play().catch(() => {}); keepAwake(); }
@@ -178,14 +202,13 @@ renderer.setAnimationLoop(() => {
   if (mode === 'camera') tracker.poll(now);
   else if (mode === 'idle' && !still) goal.set(Math.sin(now / 1700) * REST_Z * .28, Math.sin(now / 2600) * REST_Z * .1, REST_Z);
   eye.lerp(goal, 1 - Math.exp(-dt * 22));  // fills in between camera frames
-  scenes[current]?.update(dt);
+  scenes[current]?.update(dt, mode === 'camera' ? rest : REST_Z);
   applyEye();
   renderer.render(scene, camera);
 });
 
 addEventListener('resize', resize);
 resize();
-loadTokyo().then(s => { scenes.tokyo = s; if (current === 'tokyo') rebuild(); })
-  .catch(e => { console.error(e); document.querySelector('[data-scene=targets]').click(); });
+show(current);
 
 window.headWindow = { eye, goal, tracker, get mode() { return mode; } };   // handy in the console

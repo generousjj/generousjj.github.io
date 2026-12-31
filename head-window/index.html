@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Head-tracked window</title>
 <meta name="description" content="Your screen as a window: the 3D view follows your head through the camera.">
-<meta name="theme-color" content="#2b1420">
+<meta name="theme-color" content="#141815">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23ef8f78'/><path d='M4 4l8 8h8l8-8M4 28l8-8h8l8 8M12 12v8h8v-8z' fill='none' stroke='%232b1420' stroke-width='2'/></svg>">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
@@ -15,9 +15,11 @@
 <body>
 <canvas id="view" aria-label="3D scene seen through the screen"></canvas>
 
+<progress id="load" max="1" value="0" aria-label="Loading scene"></progress>
+
 <main id="intro">
   <h1>Your screen is a window</h1>
-  <p>Move your head to look around the edges. The camera follows your eyes.</p>
+  <p>Lean to look around corners. The camera follows your eyes.</p>
   <div class="row">
     <button id="start" class="primary">Turn on camera</button>
     <button id="manual">Use touch or mouse</button>
@@ -34,7 +36,8 @@
 
 <div id="bar" hidden>
   <div class="seg" role="group" aria-label="Scene">
-    <button data-scene="tokyo" aria-pressed="true">Tokyo</button>
+    <button data-scene="corridor" aria-pressed="true">Corridor</button>
+    <button data-scene="tokyo" aria-pressed="false">Tokyo</button>
     <button data-scene="targets" aria-pressed="false">Targets</button>
   </div>
   <button id="center">Recenter</button>
