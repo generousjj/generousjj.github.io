@@ -1,0 +1,191 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
+import { HeadTracker, OneEuro } from './tracker.js';
+import { loadTokyo, targets } from './scenes.js';
+
+const $ = id => document.getElementById(id);
+const touch = matchMedia('(pointer: coarse)').matches;
+
+// Browsers don't report physical size. These are typical CSS pixels per centimetre.
+const PX_PER_CM = touch ? 62 : 45;
+const REST_Z = touch ? 32 : 60;            // assumed viewing distance until the camera measures it
+
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#2b1420');
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.6;
+const camera = new THREE.PerspectiveCamera();
+
+/* ---- The window -------------------------------------------------------------
+   An ordinary 3D camera sits at a fixed spot with a symmetric field of view. Here
+   the camera is placed at the viewer's real eye position, always facing straight at
+   the screen, and its view pyramid is skewed so that its edges pass exactly through
+   the edges of the screen. That skew is what makes the glass seem to stay put.   */
+let W = 1, H = 1;                          // screen size, cm
+const eye = new THREE.Vector3(0, 0, REST_Z), goal = eye.clone();
+
+function applyEye() {
+  const near = eye.z * 0.1, k = near / eye.z;
+  camera.position.copy(eye);
+  camera.projectionMatrix.makePerspective(
+    (-W / 2 - eye.x) * k, (W / 2 - eye.x) * k, (H / 2 - eye.y) * k, (-H / 2 - eye.y) * k, near, eye.z + 400);
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
+
+/* ---- Scenes ---- */
+const scenes = { targets: targets() };
+let current = 'tokyo', built = null;
+function rebuild() {
+  if (built) {
+    scene.remove(built);
+    built.traverse(o => {                  // free what build() made; the Tokyo model itself is reused
+      if (o.isDirectionalLight) o.dispose();
+      if (o.isMesh && !o.userData.keep) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose(); }
+    });
+    built = null;
+  }
+  if (scenes[current]) scene.add(built = scenes[current].build(W, H));
+  $('credit').hidden = current !== 'tokyo';
+}
+function resize() {
+  const w = innerWidth, h = innerHeight, turned = (W > H) !== (w > h);
+  W = w / PX_PER_CM; H = h / PX_PER_CM;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(w, h, false);
+  rebuild();
+  if (turned) recenter();
+}
+
+/* ---- Where the eye is ---- */
+let mode = 'idle';                         // idle (slow drift) | camera | manual
+let gain = 1, neutral = null, warmup = [], lastSeen = 0, distance = REST_Z;
+const fx = new OneEuro(1.2, 6), fy = new OneEuro(1.2, 6), fz = new OneEuro(0.6, 0.02);
+
+function recenter() {
+  neutral = null; warmup = [];
+  if (mode !== 'idle') goal.set(0, 0, mode === 'camera' ? distance : REST_Z);
+}
+function setGoal(x, y, z) {
+  goal.set(THREE.MathUtils.clamp(x * gain, -4 * W, 4 * W), THREE.MathUtils.clamp(y * gain, -4 * H, 4 * H), z);
+}
+
+const tracker = new HeadTracker($('video'), (s, now) => {
+  drawDots(s);
+  if (!s) {
+    if (now - lastSeen > 1200) { say('Looking for your face'); goal.set(0, 0, distance); }
+    return;
+  }
+  if (now - lastSeen > 1200) { fx.reset(); fy.reset(); fz.reset(); }
+  lastSeen = now;
+  say('');
+  const tx = fx.next(s.tx, now), ty = fy.next(s.ty, now);
+  distance = THREE.MathUtils.clamp(fz.next(s.z, now), 12, 160);
+  // Camera tilt and placement vary, so wherever you first hold still counts as straight on.
+  if (!neutral) {
+    warmup.push([s.tx, s.ty]);
+    if (warmup.length < 12) return;
+    neutral = [0, 1].map(i => warmup.reduce((a, p) => a + p[i], 0) / warmup.length);
+  }
+  setGoal((tx - neutral[0]) * distance, (ty - neutral[1]) * distance, distance);
+});
+
+function drawDots(s) {
+  const c = $('dots'), x = c.getContext('2d');
+  c.width = 208; c.height = 208 * $('video').videoHeight / $('video').videoWidth || 156;
+  if (!s) return;
+  x.fillStyle = '#ff9d83';
+  for (const p of s.eyes) { x.beginPath(); x.arc(p.x * c.width, p.y * c.height, 7, 0, 7); x.fill(); }
+}
+
+let grab = null;
+$('view').addEventListener('pointerdown', e => {
+  if (mode !== 'manual') return;
+  grab = { x: e.clientX, y: e.clientY, gx: goal.x / gain, gy: goal.y / gain };
+  $('view').setPointerCapture(e.pointerId);
+});
+for (const t of ['pointerup', 'pointercancel']) $('view').addEventListener(t, () => { grab = null; });
+addEventListener('pointermove', e => {
+  if (mode !== 'manual') return;
+  const reach = REST_Z * 0.8;
+  if (e.pointerType === 'mouse') {
+    setGoal((e.clientX / innerWidth - .5) * reach, (.5 - e.clientY / innerHeight) * reach, REST_Z);
+  } else if (grab) {
+    const s = reach / Math.min(innerWidth, innerHeight);
+    setGoal(grab.gx + (e.clientX - grab.x) * s, grab.gy - (e.clientY - grab.y) * s, REST_Z);
+  }
+});
+
+/* ---- Interface ---- */
+function say(text) { if ($('status').textContent !== text) $('status').textContent = text; $('status').hidden = !text; }
+function enter(m) {
+  mode = m;
+  $('intro').hidden = true;
+  $('bar').hidden = $('toggle').hidden = false;
+  $('cam').hidden = $('showcam').hidden = m !== 'camera';
+  $('full').hidden = !document.documentElement.requestFullscreen;   // not on iPhone
+  recenter();
+}
+$('start').onclick = async () => {
+  $('start').disabled = true;
+  $('cam').hidden = false;                 // iOS needs the video visible to play it
+  say('Starting camera and face tracking (first load is about 7 MB)');
+  try {
+    await tracker.start();
+    lastSeen = performance.now();
+    say('');
+    enter('camera');
+    keepAwake();
+  } catch (e) {
+    console.error(e);
+    $('cam').hidden = true;
+    say(e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in your browser’s site settings, or use mouse or touch.'
+      : e.name === 'NotFoundError' ? 'No camera found. You can use mouse or touch instead.'
+      : `Could not start tracking. ${e.message || ''}`);
+  }
+  $('start').disabled = false;
+};
+$('manual').onclick = () => { if (!$('start').disabled) { say(''); enter('manual'); } };
+$('center').onclick = recenter;
+$('gain').oninput = e => { gain = +e.target.value; };
+$('showcam').onclick = () => $('showcam').setAttribute('aria-pressed', !$('cam').classList.toggle('off'));
+$('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+$('toggle').onclick = () => {
+  const open = $('bar').hidden;
+  $('bar').hidden = !open;
+  $('cam').classList.toggle('off', !open || $('showcam').getAttribute('aria-pressed') !== 'true');
+  $('toggle').setAttribute('aria-expanded', open);
+  $('toggle').setAttribute('aria-label', open ? 'Hide controls' : 'Show controls');
+};
+for (const b of document.querySelectorAll('[data-scene]')) b.onclick = () => {
+  current = b.dataset.scene;
+  document.querySelectorAll('[data-scene]').forEach(o => o.setAttribute('aria-pressed', o === b));
+  rebuild();
+};
+const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => {});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && mode === 'camera') { $('video').play().catch(() => {}); keepAwake(); }
+});
+
+/* ---- Loop ---- */
+let last = performance.now();
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+renderer.setAnimationLoop(() => {
+  const now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  if (mode === 'camera') tracker.poll(now);
+  else if (mode === 'idle' && !still) goal.set(Math.sin(now / 1700) * REST_Z * .28, Math.sin(now / 2600) * REST_Z * .1, REST_Z);
+  eye.lerp(goal, 1 - Math.exp(-dt * 22));  // fills in between camera frames
+  scenes[current]?.update(dt);
+  applyEye();
+  renderer.render(scene, camera);
+});
+
+addEventListener('resize', resize);
+resize();
+loadTokyo().then(s => { scenes.tokyo = s; if (current === 'tokyo') rebuild(); })
+  .catch(e => { console.error(e); document.querySelector('[data-scene=targets]').click(); });
+
+window.headWindow = { eye, goal, tracker, get mode() { return mode; } };   // handy in the console
