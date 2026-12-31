@@ -7,8 +7,23 @@ import { loadCorridor } from './corridor.js';
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
 
-// Browsers don't report physical size. These are typical CSS pixels per centimetre.
-const PX_PER_CM = touch ? 62 : 45;
+const saved = (key, or) => { try { return +localStorage.getItem(key) || or; } catch { return or; } };
+const save = (key, v) => { try { localStorage.setItem(key, v); } catch { /* private window */ } };
+
+// Browsers don't report physical size, so guess CSS pixels per centimetre from the kind of
+// screen. The Calibrate panel measures it properly with a bank card.
+function guessPxPerCm() {
+  const short = Math.min(screen.width, screen.height), dpr = devicePixelRatio;
+  if (touch) {
+    if (short >= 744) return short < 768 ? 64 : 52;            // tablets
+    if (/iPhone/.test(navigator.userAgent)) return dpr < 3 ? 64 : short === 375 ? 62 : 60.4;
+    return 63;
+  }
+  if (screen.width >= 1280 && screen.width <= 1800) return 50; // laptops at their usual scaling
+  return screen.width >= 2300 ? 43 : 37;                       // desktop monitors
+}
+let pxPerCm = saved('pxPerCm', guessPxPerCm());
+let distanceFix = saved('distanceFix', 1);  // corrects for this camera's lens and your eye spacing
 const REST_Z = touch ? 32 : 60;            // assumed viewing distance until the camera measures it
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
@@ -29,10 +44,10 @@ let W = 1, H = 1;                          // screen size, cm
 const eye = new THREE.Vector3(0, 0, REST_Z), goal = eye.clone();
 
 function applyEye() {
-  const near = eye.z * 0.1, k = near / eye.z;
+  const near = eye.z * (lifeSize() ? 0.55 : 0.1), k = near / eye.z;
   camera.position.copy(eye);
   camera.projectionMatrix.makePerspective(
-    (-W / 2 - eye.x) * k, (W / 2 - eye.x) * k, (H / 2 - eye.y) * k, (-H / 2 - eye.y) * k, near, eye.z + 400);
+    (-W / 2 - eye.x) * k, (W / 2 - eye.x) * k, (H / 2 - eye.y) * k, (-H / 2 - eye.y) * k, near, eye.z + 4000);
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
@@ -42,11 +57,14 @@ const loaders = {                          // big scenes load the first time the
   corridor: () => loadCorridor(touch ? 0.75 : 1, p => { $('load').value = p; }),
   tokyo: loadTokyo,
 };
-let current = 'corridor', built = null;
+let current = 'corridor', built = null, life = true;
+const lifeSize = () => life && current === 'corridor';
 function show(name) {
   current = name;
   document.querySelectorAll('[data-scene]').forEach(o => o.setAttribute('aria-pressed', o.dataset.scene === name));
+  recenter(true);
   rebuild();
+  refreshBar();
   $('load').hidden = !!scenes[name];
   if (scenes[name] || !loaders[name]) return;
   const loading = loaders[name]();
@@ -63,29 +81,37 @@ function rebuild() {
     });
     built = null;
   }
-  if (scenes[current]) scene.add(built = scenes[current].build(W, H, renderer.domElement.height));
+  if (scenes[current]) scene.add(built = scenes[current].build(W, H, renderer.domElement.height, life, mode === 'camera' ? rest : REST_Z));
   $('credit').hidden = current !== 'tokyo';
 }
 function resize() {
   const w = innerWidth, h = innerHeight, turned = (W > H) !== (w > h);
-  W = w / PX_PER_CM; H = h / PX_PER_CM;
+  W = w / pxPerCm; H = h / pxPerCm;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(w, h, false);
   rebuild();
-  if (turned) recenter();
+  if (turned) recenter(trueEye);
 }
 
 /* ---- Where the eye is ---- */
 let mode = 'idle';                         // idle (slow drift) | camera | manual
+let trueEye = true;                         // life size: trust the camera's position until Recenter is pressed
 let gain = 1, rest = REST_Z, neutral = null, warmup = [], lastSeen = 0, distance = REST_Z;
 const fx = new OneEuro(1.2, 6), fy = new OneEuro(1.2, 6), fz = new OneEuro(0.6, 0.02);
 
-function recenter() {
+// Where the camera sits left or right of the middle of the screen, in cm.
+function cameraX() {
+  if (!touch || H > W) return 0;
+  return (screen.orientation?.angle === 270 ? 1 : -1) * W / 2;   // a phone on its side
+}
+function recenter(absolute) {
   neutral = null; warmup = [];
+  trueEye = absolute === true;
   if (mode !== 'idle') goal.set(0, 0, mode === 'camera' ? distance : REST_Z);
 }
 function setGoal(x, y, z) {
-  goal.set(THREE.MathUtils.clamp(x * gain, -4 * W, 4 * W), THREE.MathUtils.clamp(y * gain, -4 * H, 4 * H), z);
+  const g = lifeSize() ? 1 : gain;          // exaggeration would break the scale
+  goal.set(THREE.MathUtils.clamp(x * g, -5 * W, 5 * W), THREE.MathUtils.clamp(y * g, -5 * H, 5 * H), z);
 }
 
 const tracker = new HeadTracker($('video'), (s, now) => {
@@ -98,7 +124,8 @@ const tracker = new HeadTracker($('video'), (s, now) => {
   lastSeen = now;
   say('');
   const tx = fx.next(s.tx, now), ty = fy.next(s.ty, now);
-  distance = THREE.MathUtils.clamp(fz.next(s.z, now), 12, 160);
+  distance = THREE.MathUtils.clamp(fz.next(s.z, now) * distanceFix, 12, 200);
+  if ($('calibrate').open) $('cm').textContent = Math.round(distance);
   // Camera tilt and placement vary, so wherever you first hold still counts as straight on.
   if (!neutral) {
     warmup.push([s.tx, s.ty]);
@@ -106,6 +133,8 @@ const tracker = new HeadTracker($('video'), (s, now) => {
     rest = distance;
     neutral = [0, 1].map(i => warmup.reduce((a, p) => a + p[i], 0) / warmup.length);
   }
+  // Life size trusts the camera for left and right. Height stays relative: phones and laptops lean back.
+  if (lifeSize() && trueEye) return setGoal(cameraX() + tx * distance, (ty - neutral[1]) * distance, distance);
   setGoal((tx - neutral[0]) * distance, (ty - neutral[1]) * distance, distance);
 });
 
@@ -119,12 +148,17 @@ function drawDots(s) {
 
 let grab = null;
 $('view').addEventListener('pointerdown', e => {
+  if (mode === 'camera') { grab = { x: e.clientX, y: e.clientY }; $('view').setPointerCapture(e.pointerId); return; }
   if (mode !== 'manual') return;
   grab = { x: e.clientX, y: e.clientY, gx: goal.x / gain, gy: goal.y / gain };
   $('view').setPointerCapture(e.pointerId);
 });
 for (const t of ['pointerup', 'pointercancel']) $('view').addEventListener(t, () => { grab = null; });
 addEventListener('pointermove', e => {
+  if (mode === 'camera' && grab) {
+    walk((grab.x - e.clientX) * .004, (grab.y - e.clientY) * .012);
+    grab.x = e.clientX; grab.y = e.clientY;
+  }
   if (mode !== 'manual') return;
   const reach = REST_Z * 0.8;
   if (e.pointerType === 'mouse') {
@@ -143,7 +177,8 @@ function enter(m) {
   $('bar').hidden = $('toggle').hidden = false;
   $('cam').hidden = $('showcam').hidden = m !== 'camera';
   $('full').hidden = !document.documentElement.requestFullscreen;   // not on iPhone
-  recenter();
+  recenter(true);
+  refreshBar();
   autoHide();
 }
 $('start').onclick = async () => {
@@ -166,7 +201,40 @@ $('start').onclick = async () => {
   $('start').disabled = false;
 };
 $('manual').onclick = () => { if (!$('start').disabled) { say(''); enter('manual'); } };
-$('center').onclick = recenter;
+$('center').onclick = () => recenter();
+function refreshBar() {
+  $('size').hidden = current !== 'corridor';
+  $('gainbox').hidden = lifeSize();
+  document.querySelectorAll('[data-life]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.life === '1') === life));
+}
+for (const b of document.querySelectorAll('[data-life]')) b.onclick = () => {
+  life = b.dataset.life === '1';
+  recenter(true); rebuild(); refreshBar();
+};
+
+/* ---- Calibrate: real screen size from a bank card, real distance from a tape measure ---- */
+function drawCard() {
+  $('card').style.width = 5.398 * pxPerCm + 'px';
+}
+$('tune').onclick = () => {
+  clearTimeout(idleTimer);
+  $('px').value = pxPerCm; drawCard();
+  $('distbox').hidden = mode !== 'camera';
+  $('fix').value = distanceFix;
+  $('calibrate').showModal();
+};
+$('px').oninput = e => { pxPerCm = +e.target.value; drawCard(); };
+$('fix').oninput = e => { distanceFix = +e.target.value; };
+$('calibrate').onclose = () => { save('pxPerCm', pxPerCm); save('distanceFix', distanceFix); resize(); autoHide(); };
+
+/* ---- Walk down the corridor (life size) ---- */
+const walk = (dx, dz) => { if (lifeSize()) scenes.corridor?.walk(dx, dz); };
+$('view').addEventListener('wheel', e => { e.preventDefault(); walk(0, -e.deltaY * 0.003); }, { passive: false });
+addEventListener('keydown', e => {
+  if ($('calibrate').open || e.target.matches?.('input')) return;
+  const s = { ArrowUp: [0, .4], ArrowDown: [0, -.4], ArrowLeft: [-.15, 0], ArrowRight: [.15, 0] }[e.key];
+  if (s) { e.preventDefault(); walk(...s); }
+});
 $('gain').oninput = e => { gain = +e.target.value; };
 $('showcam').onclick = () => $('showcam').setAttribute('aria-pressed', !$('cam').classList.toggle('off'));
 $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});

@@ -25,6 +25,26 @@ async function texture(name, scale, srgb = true) {
   return t;
 }
 
+// Baked textures go soft when you stand close, so blend in fine scanned plaster grain by position.
+let grain;
+function addGrain(m, amount) {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = s => {
+    prev?.call(m, s);
+    s.uniforms.grain = { value: grain };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvG=position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vG;uniform sampler2D grain;')
+      .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
+        vec3 gn=abs(cross(dFdx(vG),dFdy(vG)));
+        vec2 gp=gn.x>gn.y&&gn.x>gn.z?vG.zy:gn.y>gn.z?vG.xz:vG.xy;
+        float gr=(texture2D(grain,gp*1.9).r-.5)+(texture2D(grain,gp.yx*.73+.37).r-.5)*.7;
+        diffuseColor.rgb*=1.+gr*${amount.toFixed(2)};`);
+  };
+  m.customProgramCacheKey = () => 'grain' + amount + (prev ? 'wet' : '');
+  return m;
+}
+
 // Puddles: the floor turns see-through where it is wet, and a mirrored copy of the room lies beneath.
 function floorMaterial(map, mask) {
   const m = new THREE.MeshBasicMaterial({ map, toneMapped: false, transparent: true });
@@ -102,20 +122,23 @@ function title() {
 
 export async function loadCorridor(scale, onProgress) {
   let done = 0;
-  const tick = p => p.then(v => { onProgress(++done / (PARTS.length + 2)); return v; });
+  const tick = p => p.then(v => { onProgress(++done / (PARTS.length + 3)); return v; });
   const draco = new DRACOLoader().setDecoderPath('./lib/three/draco/');
-  const [gltf, wet, ...maps] = await Promise.all([
+  const [gltf, wet, fine, ...maps] = await Promise.all([
     tick(new GLTFLoader().setDRACOLoader(draco).loadAsync(DIR + 'corridor.glb')),
-    tick(texture('puddles', 1, false)), ...PARTS.map(n => tick(texture(n, scale)))]);
+    tick(texture('puddles', 1, false)), tick(texture('detail', 1, false)), ...PARTS.map(n => tick(texture(n, scale)))]);
   draco.dispose();
+  fine.wrapS = fine.wrapT = THREE.RepeatWrapping;
+  grain = fine;
 
   const room = new THREE.Group(), mirror = new THREE.Group();
   PARTS.forEach((n, i) => {
     let src; gltf.scene.traverse(o => { if (o.isMesh && (o.name === n || o.parent?.name === n)) src = o; });
-    const mesh = new THREE.Mesh(src.geometry, n === 'floor' ? floorMaterial(maps[i], wet)
-      : new THREE.MeshBasicMaterial({ map: maps[i], toneMapped: false, side: THREE.DoubleSide }));
+    const mat = n === 'floor' ? floorMaterial(maps[i], wet)
+      : new THREE.MeshBasicMaterial({ map: maps[i], toneMapped: false, side: THREE.DoubleSide });
     src.updateWorldMatrix(true, false);
-    mesh.applyMatrix4(src.matrixWorld);     // the exporter may store a scale here
+    src.geometry.applyMatrix4(src.matrixWorld);   // the exporter may store a scale here
+    const mesh = new THREE.Mesh(src.geometry, n === 'props' ? mat : addGrain(mat, n === 'pipes' ? .5 : .9));
     room.add(mesh);
     if (n === 'floor') mesh.renderOrder = 1;
     else if (n !== 'debris') mirror.add(mesh.clone());
@@ -131,14 +154,26 @@ export async function loadCorridor(scale, onProgress) {
   room.traverse(o => { o.userData.keep = true; });
 
   const g = new THREE.Group().add(room);
-  let k = 1, stretch = 1, time = 0;
+  let k = 1, stretch = 1, time = 0, life = false, height = 1.3;
+  const at = { x: 0, z: 0 }, to = { x: 0, z: 0 };   // where the window stands, metres
   return {
-    build(W, H, px) {
+    build(W, H, px, lifeSize, eyeCm) {
+      life = lifeSize;
+      motes.material.uniforms.px.value = px;
+      if (life) {
+        // One metre is one metre. The screen is a hole of exactly its own size, at standing height.
+        k = 0.01;
+        height = 1.4;
+        const far = 2.6, see = (eyeCm + far * 100) / eyeCm * k;   // how much of the room shows at that depth
+        const w = W * see, h = H * see, size = Math.min(w * (w < h ? .8 : .5), 2.2);
+        word.scale.setScalar(size);
+        word.position.set(w < h ? -size / 2 : -w * .44, height - h * (w < h ? .3 : .36), -far);
+        return g;
+      }
       // Cover: fill the screen from inside a 3.92 x 2.75 m opening
       k = Math.min(3.92 / W, 2.75 / H);                      // metres per centimetre of screen
       const w = W * k, h = H * k, cy = Math.min(1.375, Math.max(h / 2 + 0.02, 1.3));
-      room.position.y = -cy / k;
-      motes.material.uniforms.px.value = px;
+      room.position.set(0, -cy / k, 0);
       const tall = w < 2, size = Math.min(w * (tall ? .84 : .46), 1.9);
       word.scale.setScalar(size);
       word.position.set(tall ? -size / 2 : -w / 2 + w * .05, tall ? cy + h * .2 : cy - h / 2 + h * .17, -.25);
@@ -146,10 +181,22 @@ export async function loadCorridor(scale, onProgress) {
     },
     // rest = the viewer's usual distance in cm. Depth is stretched so that it looks like VIEW metres.
     update(dt, rest) {
+      motes.material.uniforms.t.value = (time += dt);
+      if (life) {
+        const f = 1 - Math.exp(-dt * 7);
+        at.x += (to.x - at.x) * f; at.z += (to.z - at.z) * f;
+        stretch = 1;
+        room.scale.setScalar(1 / k);
+        room.position.set(-at.x / k, -height / k, at.z / k);
+        return;
+      }
       const want = rest * k / VIEW;
       stretch += (want - stretch) * (1 - Math.exp(-dt * 3));
       room.scale.set(1 / k, 1 / k, stretch / k);
-      motes.material.uniforms.t.value = (time += dt);
+    },
+    walk(dx, dz) {
+      to.x = THREE.MathUtils.clamp(to.x + dx, -1.3, 1.3);
+      to.z = THREE.MathUtils.clamp(to.z + dz, 0, 15);
     },
   };
 }

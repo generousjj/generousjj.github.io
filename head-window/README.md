@@ -31,8 +31,9 @@ To add a world, load another `.glb` in `scenes.js` the way `loadTokyo` does.
 
 ## Things to tune
 
-- `PX_PER_CM` in `main.js`: browsers don't reveal physical screen size, so this is a guess.
-- `FOCAL` in `tracker.js`: the camera's field of view, also a guess.
+- Life size needs two real measurements: how big the screen is and how far away you are. Browsers
+  reveal neither exactly, so `guessPxPerCm` (`main.js`) and `FOCAL` (`tracker.js`) are estimates.
+  The Calibrate panel corrects both and remembers the result in that browser.
 - Add `?delegate=cpu` to the address if tracking misbehaves on a particular phone.
 
 The illusion is strongest with one eye closed, or filmed by a phone held at your face,
