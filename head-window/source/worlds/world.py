@@ -31,10 +31,40 @@ if C['yaw'] is None:
 yaw=np.radians(C['yaw']); F=np.array([np.cos(yaw),np.sin(yaw),0]); R=np.array([np.sin(yaw),-np.cos(yaw),0]); U=np.array([0,0,1.])
 W=C['size']
 
+def weld(v,t):
+    k=np.round(v/max(1e-9,np.ptp(v,axis=0).max())*2e5).astype(np.int64)
+    _,f,inv=np.unique(k,axis=0,return_index=True,return_inverse=True); t=inv.reshape(-1)[t]
+    return v[f],t[(t[:,0]!=t[:,1])&(t[:,1]!=t[:,2])&(t[:,2]!=t[:,0])]
+def points(v,t,n,rng):
+    a=np.linalg.norm(np.cross(v[t[:,1]]-v[t[:,0]],v[t[:,2]]-v[t[:,0]]),axis=1)
+    if a.sum()<=0: return v[:0]
+    i=rng.choice(len(t),n,p=a/a.sum()); r=rng.random((n,2)); f=r.sum(1)>1; r[f]=1-r[f]
+    return v[t[i,0]]+r[:,:1]*(v[t[i,1]]-v[t[i,0]])+r[:,1:]*(v[t[i,2]]-v[t[i,0]])
+def collapse(v,t,g):
+    import bpy
+    me=bpy.data.meshes.new('thin'); me.from_pydata(v.tolist(),[],t.tolist()); o=bpy.data.objects.new('thin',me); sc=bpy.data.scenes['thin'] if 'thin' in bpy.data.scenes else bpy.data.scenes.new('thin'); sc.collection.objects.link(o)
+    m=o.modifiers.new('d','DECIMATE'); m.ratio=g/len(t); m.use_collapse_triangulate=True
+    sc.view_layers[0].update(); e=o.evaluated_get(sc.view_layers[0].depsgraph).to_mesh()
+    a=np.empty(len(e.vertices)*3); e.vertices.foreach_get('co',a); e.calc_loop_triangles(); b=np.empty(len(e.loop_triangles)*3,np.int32); e.loop_triangles.foreach_get('vertices',b)
+    bpy.data.objects.remove(o); bpy.data.meshes.remove(me); return a.reshape(-1,3),b.reshape(-1,3)
+def thin(v,t,goal,tol,n=500):
+    """Fewest triangles, from goal up, whose surface stays within tol of the original both ways."""
+    from mathutils.bvhtree import BVHTree
+    v,t=weld(v,t); rng=np.random.default_rng(0)
+    if len(t)<=goal*1.15: return v,t
+    tree=lambda v,t: BVHTree.FromPolygons(v.tolist(),t.tolist())
+    far=lambda b,p: np.percentile([b.find_nearest(q)[3] or 0 for q in p.tolist()],98.5)
+    A=tree(v,t); P=points(v,t,n,rng)
+    while goal<len(t)*.8:
+        v2,t2=collapse(v,t,goal)
+        if len(t2) and max(far(A,points(v2,t2,n,rng)),far(tree(v2,t2),P))<tol: return v2,t2
+        goal*=1.8
+    return v,t
+
 def geo():
     from embreex import rtcore_scene as rtcs
     from embreex.mesh_construction import TriangleMesh
-    import xatlas, fast_simplification
+    import xatlas
     dg=bpy.context.evaluated_depsgraph_get(); dg.update()
     clear={}
     def see_through(m):
@@ -115,21 +145,12 @@ def geo():
         a=.5*np.linalg.norm(np.cross(v[t[:,1]]-v[t[:,0]],v[t[:,2]]-v[t[:,0]]),axis=1).sum()
         dist=max(.5,np.linalg.norm(np.clip(eye,v.min(0),v.max(0))-eye))
         objs.append((v,t,a/dist**2))
-    tot=sum(len(t) for _,t,_ in objs)
-    if tot>C['tris']:
+    if sum(len(t) for _,t,_ in objs)>C['tris']:
         lo,hi=1e1,1e9
         for _ in range(50):
             m=(lo*hi)**.5
             lo,hi=((m,hi) if sum(min(len(t),max(24,m*s)) for _,t,s in objs)<C['tris'] else (lo,m))
-        new=[]
-        for v,t,s in objs:
-            g=max(24,lo*s)
-            if len(t)>g*1.15:
-                try: v2,t2=fast_simplification.simplify(v.astype(np.float32),t.astype(np.int32),target_count=int(g),agg=4)
-                except Exception: v2,t2=v,t
-                if len(t2): v,t=v2,t2
-            new.append((v,t,s))
-        objs=new
+        objs=[(*thin(v,t,max(24,lo*s),C.get('tol',.0009)*max(.5,np.linalg.norm(np.clip(eye,v.min(0),v.max(0))-eye))),s) for v,t,s in objs]
     off=0;VV=[];II=[]
     for v,t,_ in objs: VV.append(v);II.append(t+off);off+=len(v)
     V=np.concatenate(VV).astype(float);I=np.concatenate(II).astype(np.int64)
