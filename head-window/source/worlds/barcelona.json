@@ -1,1 +1,1 @@
-{"spp":16,"pages":2,"fill":0.55,"noparticles":true,"keep":["water"],"skyfrom":45,"sky":400}
+{"scene":"2- time: sunset","spp":16,"pages":2,"fill":0.55,"skipobj":["tree_scatter","pebbles"],"keep":["water"],"skyfrom":45,"sky":400,"skyshare":3,"exposure":0.7}

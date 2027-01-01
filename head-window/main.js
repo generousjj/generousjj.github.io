@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
-import { HeadTracker, OneEuro } from './tracker.js?v=10';
-import { loadTokyo, targets } from './scenes.js?v=10';
-import { loadCorridor } from './corridor.js?v=10';
-import { loadWorld } from './worlds.js?v=10';
+import { HeadTracker, OneEuro } from './tracker.js?v=11';
+import { loadTokyo, targets } from './scenes.js?v=11';
+import { loadCorridor } from './corridor.js?v=11';
+import { loadWorld } from './worlds.js?v=11';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -51,7 +51,7 @@ function applyEye() {
   const near = eye.z * (lifeSize() ? 0.55 : info().pages ? 0.97 : 0.1), k = near / eye.z;
   camera.position.copy(eye);
   camera.projectionMatrix.makePerspective(
-    (-W / 2 - eye.x) * k, (W / 2 - eye.x) * k, (H / 2 - eye.y) * k, (-H / 2 - eye.y) * k, near, eye.z + 4000);
+    (-W / 2 - eye.x) * k, (W / 2 - eye.x) * k, (H / 2 - eye.y) * k, (-H / 2 - eye.y) * k, near, info().pages ? 60000 : eye.z + 4000);
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
