@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
-import { HeadTracker, OneEuro } from './tracker.js?v=6';
-import { loadTokyo, targets } from './scenes.js?v=6';
-import { loadCorridor } from './corridor.js?v=6';
+import { HeadTracker, OneEuro } from './tracker.js?v=7';
+import { loadTokyo, targets } from './scenes.js?v=7';
+import { loadCorridor } from './corridor.js?v=7';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -23,7 +23,11 @@ function guessPxPerCm() {
   return screen.width >= 2300 ? 43 : 37;                       // desktop monitors
 }
 let pxPerCm = saved('pxPerCm', guessPxPerCm());
-let flip = saved('flip', 1);                // -1 when the camera delivers an already mirrored picture
+// Which way the view swings. -1: lean right to see more of the right, rise to see more above,
+// come closer to zoom in.
+// 1: the strict geometry of a real window, where leaning right shows more of the left
+// and coming closer shows more of everything.
+const dir = { x: saved('dirX', -1), y: saved('dirY', -1), z: saved('dirZ', -1) };
 let distanceFix = saved('distanceFix', 1);  // corrects for this camera's lens and your eye spacing
 const REST_Z = touch ? 32 : 60;            // assumed viewing distance until the camera measures it
 
@@ -108,8 +112,10 @@ function cameraX() {
 function recenter(absolute) {
   neutral = null; warmup = [];
   trueEye = absolute === true;
-  if (mode !== 'idle') goal.set(0, 0, mode === 'camera' ? distance : REST_Z);
+  if (mode !== 'idle') goal.set(0, 0, mode === 'camera' ? depth() : REST_Z);
 }
+// The eye's depth. Reversed, it mirrors around the distance you started from, where scale is exact.
+const depth = () => dir.z > 0 ? distance : THREE.MathUtils.clamp(rest * rest / distance, 12, 200);
 function setGoal(x, y, z) {
   const g = lifeSize() ? 1 : gain;          // exaggeration would break the scale
   goal.set(THREE.MathUtils.clamp(x * g, -5 * W, 5 * W), THREE.MathUtils.clamp(y * g, -5 * H, 5 * H), z);
@@ -118,25 +124,25 @@ function setGoal(x, y, z) {
 const tracker = new HeadTracker($('video'), (s, now) => {
   drawDots(s);
   if (!s) {
-    if (now - lastSeen > 1200) { say('Looking for your face'); goal.set(0, 0, distance); }
+    if (now - lastSeen > 1200) { say('Looking for your face'); goal.set(0, 0, depth()); }
     return;
   }
   if (now - lastSeen > 1200) { fx.reset(); fy.reset(); fz.reset(); }
   lastSeen = now;
   say('');
-  const tx = fx.next(s.tx * flip, now), ty = fy.next(s.ty, now);
+  const tx = fx.next(s.tx, now), ty = fy.next(s.ty, now);
   distance = THREE.MathUtils.clamp(fz.next(s.z, now) * distanceFix, 12, 200);
   if ($('calibrate').open) $('cm').textContent = Math.round(distance);
   // Camera tilt and placement vary, so wherever you first hold still counts as straight on.
   if (!neutral) {
-    warmup.push([s.tx * flip, s.ty]);
+    warmup.push([s.tx, s.ty]);
     if (warmup.length < 12) return;
     rest = distance;
     neutral = [0, 1].map(i => warmup.reduce((a, p) => a + p[i], 0) / warmup.length);
   }
   // Life size trusts the camera for left and right. Height stays relative: phones and laptops lean back.
-  if (lifeSize() && trueEye) return setGoal(cameraX() + tx * distance, (ty - neutral[1]) * distance, distance);
-  setGoal((tx - neutral[0]) * distance, (ty - neutral[1]) * distance, distance);
+  if (lifeSize() && trueEye) return setGoal(dir.x * (cameraX() + tx * distance), dir.y * (ty - neutral[1]) * distance, depth());
+  setGoal(dir.x * (tx - neutral[0]) * distance, dir.y * (ty - neutral[1]) * distance, depth());
 });
 
 function drawDots(s) {
@@ -163,7 +169,7 @@ addEventListener('pointermove', e => {
   if (mode !== 'manual') return;
   const reach = REST_Z * 0.8;
   if (e.pointerType === 'mouse') {
-    setGoal((e.clientX / innerWidth - .5) * reach, (.5 - e.clientY / innerHeight) * reach, REST_Z);
+    setGoal(dir.x * (e.clientX / innerWidth - .5) * reach, dir.y * (.5 - e.clientY / innerHeight) * reach, REST_Z);
   } else if (grab) {
     const s = reach / Math.min(innerWidth, innerHeight);
     setGoal(grab.gx + (e.clientX - grab.x) * s, grab.gy - (e.clientY - grab.y) * s, REST_Z);
@@ -225,9 +231,10 @@ $('tune').onclick = () => {
   $('calibrate').showModal();
 };
 $('px').oninput = e => { pxPerCm = +e.target.value; drawCard(); };
-const showFlip = () => { $('flip').checked = flip < 0; $('cam').style.transform = `scaleX(${-flip})`; };
-showFlip();
-$('flip').onchange = e => { flip = e.target.checked ? -1 : 1; save('flip', flip); showFlip(); fx.reset(); recenter(trueEye); };
+for (const [id, axis, key] of [['flipx', 'x', 'dirX'], ['flipy', 'y', 'dirY'], ['flipz', 'z', 'dirZ']]) {
+  $(id).checked = dir[axis] > 0;
+  $(id).onchange = e => { dir[axis] = e.target.checked ? 1 : -1; save(key, dir[axis]); };
+}
 $('fix').oninput = e => { distanceFix = +e.target.value; };
 $('calibrate').onclose = () => { save('pxPerCm', pxPerCm); save('distanceFix', distanceFix); resize(); autoHide(); };
 
