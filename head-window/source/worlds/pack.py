@@ -14,11 +14,11 @@ def add(x,t,ct,tg,mm=False):
 os.makedirs(out,exist_ok=True)
 for p in range(int(G["n"])):
     v=G["v%d"%p]-eye; v=np.stack([v@R,v@U,-(v@F)],1).astype("f4")
-    f=G["f%d"%p]; uv=G["u%d"%p].astype("f4"); dist=np.linalg.norm(v[f].mean(1),axis=1); z=np.digitize(dist,[7,28,110])
+    f=G["f%d"%p]; uv=G["u%d"%p].astype("f4"); ok=np.load(d+"/in%d.npy"%p); H=min(len(ok),(int(np.flatnonzero(ok.any(1)).max())//256+1)*256); uv[:,1]*=len(ok)/H; dist=np.linalg.norm(v[f].mean(1),axis=1); z=np.digitize(dist,[7,28,110])
     for k in np.unique(z):   # near and far parts separately, so that each keeps its precision when compressed
         u,ix=np.unique(f[z==k],return_inverse=True)
         me.append(dict(name="p%d_%d"%(p,k),primitives=[dict(attributes=dict(POSITION=add(v[u],"VEC3",5126,34962,True),TEXCOORD_0=add(uv[u],"VEC2",5126,34962)),indices=add(ix.astype("u4").ravel(),"SCALAR",5125,34963))]))
-    im=np.array(Image.open(d+"/atlas%d.png"%p).convert("RGB")); ok=np.load(d+"/in%d.npy"%p)
+    im=np.array(Image.open(d+"/atlas%d.png"%p).convert("RGB"))[:H]; ok=ok[:H]   # a half-empty last page is cropped
     ix=ndimage.distance_transform_edt(~ok,return_distances=False,return_indices=True); im=Image.fromarray(im[tuple(ix)]); im.save(out+"/%d.webp"%p,quality=q,method=6)
 j=json.dumps(dict(asset=dict(version="2.0"),scene=0,scenes=[dict(nodes=list(range(len(me))))],nodes=[dict(name=m["name"],mesh=i) for i,m in enumerate(me)],meshes=me,accessors=acc,bufferViews=bv,buffers=[dict(byteLength=len(buf))])).encode(); j+=b" "*(-len(j)%4); buf+=b"\0"*(-len(buf)%4)
 open(d+"/raw.glb","wb").write(struct.pack("<III",0x46546C67,2,12+8+len(j)+8+len(buf))+struct.pack("<II",len(j),0x4E4F534A)+j+struct.pack("<II",len(buf),0x4E4942)+buf)

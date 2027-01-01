@@ -101,7 +101,7 @@ def geo():
         return hit
     hit=seen(V,I,C['rays'])
     log('seen',hit.sum())
-    vs=np.zeros(len(V),bool); vs[I[hit]]=True; hit|=vs[I].any(1) if hit.sum()<C['tris']*1.5 else False
+    vs=np.zeros(len(V),bool); vs[I[hit]]=True; hit|=vs[I].any(1)
     log('with neighbours',hit.sum())
     I=I[hit];tag=tag[hit]
     # thin out dense objects, most where they are far away or tiny
