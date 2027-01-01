@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
-import { HeadTracker, OneEuro } from './tracker.js?v=8';
-import { loadTokyo, targets } from './scenes.js?v=8';
-import { loadCorridor } from './corridor.js?v=8';
+import { HeadTracker, OneEuro } from './tracker.js?v=9';
+import { loadTokyo, targets } from './scenes.js?v=9';
+import { loadCorridor } from './corridor.js?v=9';
+import { loadWorld } from './worlds.js?v=9';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -47,7 +48,7 @@ let W = 1, H = 1;                          // screen size, cm
 const eye = new THREE.Vector3(0, 0, REST_Z), goal = eye.clone();
 
 function applyEye() {
-  const near = eye.z * (lifeSize() ? 0.55 : 0.1), k = near / eye.z;
+  const near = eye.z * (lifeSize() ? 0.55 : info().pages ? 0.97 : 0.1), k = near / eye.z;
   camera.position.copy(eye);
   camera.projectionMatrix.makePerspective(
     (-W / 2 - eye.x) * k, (W / 2 - eye.x) * k, (H / 2 - eye.y) * k, (-H / 2 - eye.y) * k, near, eye.z + 4000);
@@ -55,25 +56,39 @@ function applyEye() {
 }
 
 /* ---- Scenes ---- */
+const CC0 = ['CC0', 'https://creativecommons.org/publicdomain/zero/1.0/'], BY = ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'];
+const DEMOS = 'https://www.blender.org/download/demo-files/';
+const gallery = [                          // pages: number of baked textures, for scenes converted from Blender
+  { id: 'corridor', name: 'Corridor', by: 'made for this page from Poly Haven scans', from: 'https://polyhaven.com', licence: CC0, life: true },
+  { id: 'apartment', name: 'Apartment', by: 'Marek Moravec, bed by Lech Sokolowski', from: DEMOS, licence: CC0, pages: 2 },
+  { id: 'tokyo', name: 'Littlest Tokyo', by: 'Glen Fox', from: 'https://www.artstation.com/glenatron', licence: BY },
+  { id: 'targets', name: 'Targets', by: 'after Johnny Lee’s 2007 demo' },
+];
+const info = () => gallery.find(w => w.id === current);
 const scenes = { targets: targets() };
 const loaders = {                          // big scenes load the first time they are shown
-  corridor: () => loadCorridor(touch ? 0.75 : 1, p => { $('load').value = p; }),
+  corridor: () => loadCorridor(touch ? 0.75 : 1, p => { if (current === 'corridor') $('load').value = p; }),
   tokyo: loadTokyo,
 };
-let current = 'corridor', built = null, life = true;
-const lifeSize = () => life && current === 'corridor';
+for (const w of gallery) if (w.pages) loaders[w.id] = () => loadWorld(`./models/${w.id}/`, w.pages, touch ? 0.75 : 1, p => { if (current === w.id) $('load').value = p; });
+let current = 'corridor', built = null, life = true, lifeChosen = false;
+const canLife = () => !!(info().life || info().pages);
+const lifeSize = () => life && canLife();
 function show(name) {
   current = name;
-  document.querySelectorAll('[data-scene]').forEach(o => o.setAttribute('aria-pressed', o.dataset.scene === name));
+  if (!lifeChosen) life = !(touch && info().pages);   // through a phone-sized hole you would see very little
+  document.querySelectorAll('[data-scene]').forEach(o => o.setAttribute('aria-current', o.dataset.scene === name));
+  credit();
+  $('load').value = 0;
   recenter(true);
   rebuild();
   refreshBar();
   $('load').hidden = !!scenes[name];
   if (scenes[name] || !loaders[name]) return;
-  const loading = loaders[name]();
+  const load = loaders[name], loading = load();
   delete loaders[name];
   loading.then(s => { scenes[name] = s; if (current === name) { rebuild(); $('load').hidden = true; } })
-    .catch(e => { console.error(e); if (current === name) show('targets'); say('That scene could not be loaded.'); });
+    .catch(e => { console.error(e); loaders[name] = load; if (current === name) show('targets'); say('That scene could not be loaded.'); });
 }
 function rebuild() {
   if (built) {
@@ -85,7 +100,12 @@ function rebuild() {
     built = null;
   }
   if (scenes[current]) scene.add(built = scenes[current].build(W, H, renderer.domElement.height, life, mode === 'camera' ? rest : REST_Z));
-  $('credit').hidden = current !== 'tokyo';
+}
+// Who made the scene on show, with its licence
+function credit() {
+  const w = info(), c = $('credit'), a = (text, href) => Object.assign(document.createElement('a'), { textContent: text, href, target: '_blank', rel: 'noopener' });
+  c.replaceChildren(w.from ? a(w.name, w.from) : w.name, ` by ${w.by}`.replace('by made', 'made').replace('by after', 'after'));
+  if (w.licence) c.append(', ', a(...w.licence));
 }
 function resize() {
   const w = innerWidth, h = innerHeight, turned = (W > H) !== (w > h);
@@ -101,6 +121,13 @@ let mode = 'idle';                         // idle (slow drift) | camera | manua
 let trueEye = true;                         // life size: trust the camera's position until Recenter is pressed
 let gain = 1, rest = REST_Z, neutral = null, warmup = [], lastSeen = 0, distance = REST_Z;
 const fx = new OneEuro(1.2, 6), fy = new OneEuro(1.2, 6), fz = new OneEuro(0.6, 0.02);
+let following = 'face';                     // or 'phone', when a phone is filming the screen
+function setFilters() {                     // a phone's outline is jumpier than a pair of eyes
+  const p = following === 'phone';
+  fx.min = fy.min = p ? .7 : 1.2; fx.beta = fy.beta = p ? 4 : 6;
+  fz.min = p ? .35 : .6; fz.beta = p ? .012 : .02;
+  fx.reset(); fy.reset(); fz.reset();
+}
 
 // Where the camera sits left or right of the middle of the screen, in cm.
 function cameraX() {
@@ -121,6 +148,10 @@ function setGoal(x, y, z) {
 
 const tracker = new HeadTracker($('video'), (s, now) => {
   drawDots(s);
+  if (!s && following === 'phone') {         // hold the view: a jump would ruin the take
+    if (now - lastSeen > 2500) say('Can’t see the phone. Show its back to this camera.');
+    return;
+  }
   if (!s) {
     if (now - lastSeen > 1200) { say('Looking for your face'); goal.set(0, 0, depth()); }
     return;
@@ -139,7 +170,8 @@ const tracker = new HeadTracker($('video'), (s, now) => {
     neutral = [0, 1].map(i => warmup.reduce((a, p) => a + p[i], 0) / warmup.length);
   }
   // Life size trusts the camera for left and right. Height stays relative: phones and laptops lean back.
-  if (lifeSize() && trueEye) return setGoal(dir.x * (cameraX() + tx * distance), dir.y * (ty - neutral[1]) * distance, depth());
+  // A phone's lens is off to one side of it, so there the starting point has to be the reference.
+  if (lifeSize() && trueEye && following === 'face') return setGoal(dir.x * (cameraX() + tx * distance), dir.y * (ty - neutral[1]) * distance, depth());
   setGoal(dir.x * (tx - neutral[0]) * distance, dir.y * (ty - neutral[1]) * distance, depth());
 });
 
@@ -148,6 +180,12 @@ function drawDots(s) {
   c.width = 208; c.height = 208 * $('video').videoHeight / $('video').videoWidth || 156;
   if (!s) return;
   x.fillStyle = '#d9ff66';
+  if (s.box) {
+    const b = s.box;
+    x.strokeStyle = '#d9ff66'; x.lineWidth = 5;
+    x.strokeRect((b.x - b.w / 2) * c.width, (b.y - b.h / 2) * c.height, b.w * c.width, b.h * c.height);
+    return;
+  }
   for (const p of s.eyes) { x.beginPath(); x.arc(p.x * c.width, p.y * c.height, 7, 0, 7); x.fill(); }
 }
 
@@ -180,7 +218,7 @@ function enter(m) {
   mode = m;
   $('intro').hidden = true;
   $('bar').hidden = $('toggle').hidden = false;
-  $('cam').hidden = $('showcam').hidden = m !== 'camera';
+  $('cam').hidden = $('showcam').hidden = $('track').hidden = m !== 'camera';
   $('full').hidden = !document.documentElement.requestFullscreen;   // not on iPhone
   recenter(true);
   refreshBar();
@@ -207,13 +245,42 @@ $('start').onclick = async () => {
 };
 $('manual').onclick = () => { if (!$('start').disabled) { say(''); enter('manual'); } };
 $('center').onclick = () => recenter();
+
+/* ---- Filming mode: follow the phone that is recording this screen ---- */
+let quiet;
+function hush() {                            // nothing but the scene in the shot
+  clearTimeout(quiet);
+  document.body.classList.remove('clean');
+  if (following === 'phone' && mode === 'camera') quiet = setTimeout(() => {
+    if ($('calibrate').open || $('gallery').open) return hush();
+    if (!$('bar').hidden) $('toggle').click();
+    document.body.classList.add('clean');
+  }, 4000);
+}
+for (const t of ['pointermove', 'pointerdown', 'keydown']) addEventListener(t, hush);
+for (const b of document.querySelectorAll('[data-track]')) b.onclick = async () => {
+  const want = b.dataset.track;
+  if (want === following) return;
+  say(want === 'phone' ? 'Loading phone tracking (up to 12 MB)' : '');
+  document.querySelectorAll('[data-track]').forEach(o => { o.disabled = true; });
+  try {
+    await tracker.follow(want);
+    following = want;
+    setFilters(); recenter(true);
+    lastSeen = performance.now();
+    say('');
+    document.querySelectorAll('[data-track]').forEach(o => o.setAttribute('aria-pressed', o === b));
+    hush();
+  } catch (e) { console.error(e); say('Phone tracking could not be loaded.'); }
+  document.querySelectorAll('[data-track]').forEach(o => { o.disabled = false; });
+};
 function refreshBar() {
-  $('size').hidden = current !== 'corridor';
+  $('size').hidden = !canLife();
   $('gainbox').hidden = lifeSize();
   document.querySelectorAll('[data-life]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.life === '1') === life));
 }
 for (const b of document.querySelectorAll('[data-life]')) b.onclick = () => {
-  life = b.dataset.life === '1';
+  life = b.dataset.life === '1'; lifeChosen = true;
   recenter(true); rebuild(); refreshBar();
 };
 
@@ -237,10 +304,10 @@ $('fix').oninput = e => { distanceFix = +e.target.value; };
 $('calibrate').onclose = () => { save('pxPerCm', pxPerCm); save('distanceFix', distanceFix); resize(); autoHide(); };
 
 /* ---- Walk down the corridor (life size) ---- */
-const walk = (dx, dz) => { if (lifeSize()) scenes.corridor?.walk(dx, dz); };
+const walk = (dx, dz) => { if (lifeSize()) scenes[current]?.walk(dx, dz); };
 $('view').addEventListener('wheel', e => { e.preventDefault(); walk(0, -e.deltaY * 0.003); }, { passive: false });
 addEventListener('keydown', e => {
-  if ($('calibrate').open || e.target.matches?.('input')) return;
+  if ($('calibrate').open || $('gallery').open || e.target.matches?.('input')) return;
   const s = { ArrowUp: [0, .4], ArrowDown: [0, -.4], ArrowLeft: [-.15, 0], ArrowRight: [.15, 0] }[e.key];
   if (s) { e.preventDefault(); walk(...s); }
 });
@@ -255,9 +322,19 @@ $('toggle').onclick = () => {
   $('toggle').setAttribute('aria-expanded', open);
   $('toggle').setAttribute('aria-label', open ? 'Hide controls' : 'Show controls');
 };
-for (const b of document.querySelectorAll('[data-scene]')) b.onclick = () => {
-  show(b.dataset.scene);
-};
+/* ---- Gallery of worlds ---- */
+for (const w of gallery) {
+  const b = document.createElement('button'), i = new Image(), n = document.createElement('b'), s = document.createElement('span');
+  b.type = 'button'; b.dataset.scene = w.id;
+  i.alt = ''; i.loading = 'lazy'; i.width = 320; i.height = 200; i.src = `./models/thumbs/${w.id}.webp`;
+  n.textContent = w.name; s.textContent = w.licence ? `${w.by} · ${w.licence[0]}` : w.by;
+  b.append(i, n, s);
+  b.onclick = () => { $('gallery').close(); show(w.id); };
+  $('worlds').append(b);
+}
+$('pick').onclick = () => { clearTimeout(idleTimer); $('gallery').showModal(); };
+$('gallery').onclose = () => autoHide();
+$('gallery').onclick = e => { if (e.target === $('gallery')) $('gallery').close(); };
 // Get the controls out of the way once you are looking around.
 let idleTimer;
 function autoHide() {

@@ -7,7 +7,7 @@
 <meta name="description" content="Your screen as a window: the 3D view follows your head through the camera.">
 <meta name="theme-color" content="#141815">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23ef8f78'/><path d='M4 4l8 8h8l8-8M4 28l8-8h8l8 8M12 12v8h8v-8z' fill='none' stroke='%232b1420' stroke-width='2'/></svg>">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script type="importmap">
 {"imports":{"three":"./lib/three/three.module.min.js"}}
 </script>
@@ -35,14 +35,14 @@
 </div>
 
 <div id="bar" hidden>
-  <div class="seg" role="group" aria-label="Scene">
-    <button data-scene="corridor" aria-pressed="true">Corridor</button>
-    <button data-scene="tokyo" aria-pressed="false">Tokyo</button>
-    <button data-scene="targets" aria-pressed="false">Targets</button>
-  </div>
+  <button id="pick">Worlds</button>
   <div class="seg" id="size" role="group" aria-label="Scale">
     <button data-life="1" aria-pressed="true">Life size</button>
-    <button data-life="0" aria-pressed="false">Miniature</button>
+    <button data-life="0" aria-pressed="false">Fit view</button>
+  </div>
+  <div class="seg" id="track" role="group" aria-label="What the camera follows">
+    <button data-track="face" aria-pressed="true">Follow face</button>
+    <button data-track="phone" aria-pressed="false">Follow phone</button>
   </div>
   <button id="center">Recenter</button>
   <label id="gainbox">Strength <input id="gain" type="range" min="0.5" max="2.5" step="0.1" value="1"></label>
@@ -51,6 +51,11 @@
   <button id="full">Full screen</button>
 </div>
 <button id="toggle" aria-label="Hide controls" aria-expanded="true" hidden></button>
+
+<dialog id="gallery" aria-labelledby="gh">
+  <form method="dialog"><h2 id="gh">Worlds</h2><button aria-label="Close">×</button></form>
+  <div id="worlds"></div>
+</dialog>
 
 <dialog id="calibrate">
   <form method="dialog">
@@ -69,7 +74,7 @@
   </form>
 </dialog>
 
-<p id="credit"><a href="https://www.artstation.com/glenatron">Littlest Tokyo</a> by Glen Fox, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
-<script type="module" src="main.js?v=8"></script>
+<p id="credit"></p>
+<script type="module" src="main.js?v=9"></script>
 </body>
 </html>
