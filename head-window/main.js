@@ -23,6 +23,7 @@ function guessPxPerCm() {
   return screen.width >= 2300 ? 43 : 37;                       // desktop monitors
 }
 let pxPerCm = saved('pxPerCm', guessPxPerCm());
+let flip = saved('flip', 1);                // -1 when the camera delivers an already mirrored picture
 let distanceFix = saved('distanceFix', 1);  // corrects for this camera's lens and your eye spacing
 const REST_Z = touch ? 32 : 60;            // assumed viewing distance until the camera measures it
 
@@ -123,12 +124,12 @@ const tracker = new HeadTracker($('video'), (s, now) => {
   if (now - lastSeen > 1200) { fx.reset(); fy.reset(); fz.reset(); }
   lastSeen = now;
   say('');
-  const tx = fx.next(s.tx, now), ty = fy.next(s.ty, now);
+  const tx = fx.next(s.tx * flip, now), ty = fy.next(s.ty, now);
   distance = THREE.MathUtils.clamp(fz.next(s.z, now) * distanceFix, 12, 200);
   if ($('calibrate').open) $('cm').textContent = Math.round(distance);
   // Camera tilt and placement vary, so wherever you first hold still counts as straight on.
   if (!neutral) {
-    warmup.push([s.tx, s.ty]);
+    warmup.push([s.tx * flip, s.ty]);
     if (warmup.length < 12) return;
     rest = distance;
     neutral = [0, 1].map(i => warmup.reduce((a, p) => a + p[i], 0) / warmup.length);
@@ -224,6 +225,9 @@ $('tune').onclick = () => {
   $('calibrate').showModal();
 };
 $('px').oninput = e => { pxPerCm = +e.target.value; drawCard(); };
+const showFlip = () => { $('flip').checked = flip < 0; $('cam').style.transform = `scaleX(${-flip})`; };
+showFlip();
+$('flip').onchange = e => { flip = e.target.checked ? -1 : 1; save('flip', flip); showFlip(); fx.reset(); recenter(trueEye); };
 $('fix').oninput = e => { distanceFix = +e.target.value; };
 $('calibrate').onclose = () => { save('pxPerCm', pxPerCm); save('distanceFix', distanceFix); resize(); autoHide(); };
 
