@@ -21,7 +21,9 @@ for p in range(int(G["n"])):
     im=np.array(Image.open(d+"/atlas%d.png"%p).convert("RGB"))[:H,:X]; ok=ok[:H,:X]   # a half-empty last page is cropped
     ix=ndimage.distance_transform_edt(~ok,return_distances=False,return_indices=True); im=im[tuple(ix)]
     if p==int(G.get('sky',-1)) and blur: im=np.clip(np.stack([ndimage.gaussian_filter(im[...,c].astype('f4'),blur) for c in range(3)],-1)+np.random.default_rng(0).uniform(-.5,1.5,im.shape[:2]+(1,)),0,255).astype('u1')
-    im=Image.fromarray(im); im.save(out+"/%d.webp"%p,quality=q,method=6)
+    sky=p==int(G.get('sky',-1)) and blur; im=Image.fromarray(im)
+    if sky: im=im.resize((im.width//2,im.height//2),Image.BOX)       # smooth fog: small but barely compressed, or blocks show
+    im.save(out+"/%d.webp"%p,quality=96 if sky else q,method=6)
 j=json.dumps(dict(asset=dict(version="2.0"),scene=0,scenes=[dict(nodes=list(range(len(me))))],nodes=[dict(name=m["name"],mesh=i) for i,m in enumerate(me)],meshes=me,accessors=acc,bufferViews=bv,buffers=[dict(byteLength=len(buf))])).encode(); j+=b" "*(-len(j)%4); buf+=b"\0"*(-len(buf)%4)
 open(d+"/raw.glb","wb").write(struct.pack("<III",0x46546C67,2,12+8+len(j)+8+len(buf))+struct.pack("<II",len(j),0x4E4F534A)+j+struct.pack("<II",len(buf),0x4E4942)+buf)
 print("tris",sum(len(G["f%d"%p]) for p in range(int(G["n"]))))

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
-import { HeadTracker, OneEuro } from './tracker.js?v=14';
-import { loadTokyo, targets } from './scenes.js?v=14';
-import { loadCorridor } from './corridor.js?v=14';
-import { loadWorld } from './worlds.js?v=14';
+import { HeadTracker, OneEuro } from './tracker.js?v=15';
+import { loadTokyo, targets } from './scenes.js?v=15';
+import { loadCorridor } from './corridor.js?v=15';
+import { loadWorld } from './worlds.js?v=15';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -64,6 +64,7 @@ const gallery = [                          // pages: number of baked textures, f
   { id: 'classroom', name: 'Classroom', by: 'Christophe Seux', from: DEMOS, licence: CC0, pages: 2 },
   { id: 'barcelona', name: 'Barcelona Pavilion', by: 'Hamza Cheggour / eMirage, model by Claudio Andres', from: DEMOS, licence: ['Creative Commons', 'https://www.blender.org/download/demo-files/'], pages: 2 },
   { id: 'monk', name: 'Lone Monk', by: 'Carlo Bergonzini / Monorender', from: DEMOS, licence: BY, pages: 4 },
+  { id: 'wanderer', name: 'Wanderer', by: 'Daniel Bystedt', from: 'https://www.artstation.com/artist/dbystedt', licence: ['CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/'], pages: 2, scale: .2, tilt: 8.5, turn: 4 },
   { id: 'tokyo', name: 'Littlest Tokyo', by: 'Glen Fox', from: 'https://www.artstation.com/glenatron', licence: BY },
   { id: 'targets', name: 'Targets', by: 'after Johnny Lee’s 2007 demo' },
 ];

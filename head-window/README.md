@@ -75,7 +75,7 @@ rays from the eye at that point. `run.sh name scene.blend` does everything; `nam
 - Barcelona Pavilion by Hamza Cheggour / eMirage, base model and textures by Claudio Andres, after
   the building by Ludwig Mies van der Rohe; Creative Commons, free for commercial and personal use
 - Wanderer by Daniel Bystedt, CC BY-SA. The converted version in `models/wanderer/` is under the same licence.
-- Apartment, Classroom, Barcelona Pavilion and Lone Monk are in the gallery; Wanderer is being converted. All come from the [Blender demo files](https://www.blender.org/download/demo-files/), converted as described above.
+- The five worlds above come from the [Blender demo files](https://www.blender.org/download/demo-files/), converted as described above.
 
 - Corridor materials and props from [Poly Haven](https://polyhaven.com), CC0
 - [Littlest Tokyo](https://www.artstation.com/glenatron) by Glen Fox, CC BY 4.0
