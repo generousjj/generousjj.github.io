@@ -62,7 +62,7 @@ They are working scripts with paths from the machine they ran on, so expect to a
 
 ## Converting a Blender scene
 
-`source/worlds/` (needs `pip install bpy embreex xatlas fast-simplification scipy pillow`, and `rast.c` built as a
+`source/worlds/` (needs `pip install bpy embreex xatlas scipy pillow`, and `rast.c` built as a
 shared library) works on most scenes without changing them. It keeps only surfaces visible from around a
 viewpoint, unwraps them, then renders the textures with a custom Cycles camera that fires each texel's
 rays from the eye at that point. `run.sh name scene.blend` does everything; `name.json` holds the settings.
