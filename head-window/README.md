@@ -33,8 +33,8 @@ To add a world, load another `.glb` in `scenes.js` the way `loadTokyo` does.
 
 - After editing any `.js` or `.css`, raise the `?v=` number in `index.html` and at the top of `main.js`.
   GitHub Pages lets browsers cache files for 10 minutes, and this stops old and new files mixing.
-- `dir` in `main.js`: which way the view swings. All three axes default to "lean towards what you want to see".
-  Set them to 1 (or tick the Reverse boxes in Calibrate) for the strict geometry of a real window.
+- `dir` in `main.js`: which way the view swings. 1 is the strict geometry of a real window (the default).
+  -1 reverses an axis, like a game camera; the Reverse boxes in Calibrate do the same.
 - Life size needs two real measurements: how big the screen is and how far away you are. Browsers
   reveal neither exactly, so `guessPxPerCm` (`main.js`) and `FOCAL` (`tracker.js`) are estimates.
   The Calibrate panel corrects both and remembers the result in that browser.

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
-import { HeadTracker, OneEuro } from './tracker.js?v=7';
-import { loadTokyo, targets } from './scenes.js?v=7';
-import { loadCorridor } from './corridor.js?v=7';
+import { HeadTracker, OneEuro } from './tracker.js?v=8';
+import { loadTokyo, targets } from './scenes.js?v=8';
+import { loadCorridor } from './corridor.js?v=8';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -23,11 +23,9 @@ function guessPxPerCm() {
   return screen.width >= 2300 ? 43 : 37;                       // desktop monitors
 }
 let pxPerCm = saved('pxPerCm', guessPxPerCm());
-// Which way the view swings. -1: lean right to see more of the right, rise to see more above,
-// come closer to zoom in.
-// 1: the strict geometry of a real window, where leaning right shows more of the left
-// and coming closer shows more of everything.
-const dir = { x: saved('dirX', -1), y: saved('dirY', -1), z: saved('dirZ', -1) };
+// Which way the view swings. 1: the strict geometry of a real window, where leaning right shows
+// more of the left and coming closer shows more of everything. -1: the reverse, like a game camera.
+const dir = { x: saved('windowX', 1), y: saved('windowY', 1), z: saved('windowZ', 1) };
 let distanceFix = saved('distanceFix', 1);  // corrects for this camera's lens and your eye spacing
 const REST_Z = touch ? 32 : 60;            // assumed viewing distance until the camera measures it
 
@@ -231,9 +229,9 @@ $('tune').onclick = () => {
   $('calibrate').showModal();
 };
 $('px').oninput = e => { pxPerCm = +e.target.value; drawCard(); };
-for (const [id, axis, key] of [['flipx', 'x', 'dirX'], ['flipy', 'y', 'dirY'], ['flipz', 'z', 'dirZ']]) {
-  $(id).checked = dir[axis] > 0;
-  $(id).onchange = e => { dir[axis] = e.target.checked ? 1 : -1; save(key, dir[axis]); };
+for (const [id, axis, key] of [['flipx', 'x', 'windowX'], ['flipy', 'y', 'windowY'], ['flipz', 'z', 'windowZ']]) {
+  $(id).checked = dir[axis] < 0;
+  $(id).onchange = e => { dir[axis] = e.target.checked ? -1 : 1; save(key, dir[axis]); };
 }
 $('fix').oninput = e => { distanceFix = +e.target.value; };
 $('calibrate').onclose = () => { save('pxPerCm', pxPerCm); save('distanceFix', distanceFix); resize(); autoHide(); };
