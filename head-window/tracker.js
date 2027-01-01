@@ -61,6 +61,10 @@ export class HeadTracker {
     }
     this.startedAt = performance.now();
     this.busy = false;
+    if (this.video.requestVideoFrameCallback) {
+      const note = (now, m) => { this.taken = m.captureTime; this.video.requestVideoFrameCallback(note); };
+      this.video.requestVideoFrameCallback(note);
+    }
   }
 
   // Follow a phone instead of a face, for filming the screen with it.
@@ -119,7 +123,7 @@ export class HeadTracker {
     if (!best) {
       if (now - this.phoneSince > 1500) this.box = null;      // lost: look everywhere again
       if (!this.phoneSeen && this.phoneDelegate === 'GPU' && now - this.phoneSince > 15000) this.phonesOnCpu();
-      return this.onSample(null, now);
+      return this.onSample(null, now, this.seen);
     }
     this.phoneSeen = true;
     this.phoneSince = now;
@@ -127,7 +131,7 @@ export class HeadTracker {
     const cut = best.x - best.w / 2 < .01 || best.x + best.w / 2 > .99 || best.y - best.h / 2 < .01 || best.y + best.h / 2 > .99;
     if (!cut || !this.phoneZ) this.phoneZ = PHONE_CM * f / Math.max(best.w * w, best.h * h);
     this.box = best;
-    this.onSample({ tx: -(best.x - 0.5) * w / f, ty: -(best.y - 0.5) * h / f, z: this.phoneZ, box: best }, now);
+    this.onSample({ tx: -(best.x - 0.5) * w / f, ty: -(best.y - 0.5) * h / f, z: this.phoneZ, box: best }, now, this.seen);
   }
 
   async useCpu() {
@@ -146,6 +150,8 @@ export class HeadTracker {
     const v = this.video;
     if (this.busy || v.readyState < 2 || v.currentTime === this.lastTime) return;
     this.lastTime = v.currentTime;
+    const age = now - this.taken;             // not every browser says when a picture was taken
+    this.seen = now - (age >= 0 && age < 250 ? age : 50);
     if (this.target === 'phone') return this.pollPhone(v, now);
     let face;
     try {
@@ -156,7 +162,7 @@ export class HeadTracker {
     }
     // Some phones accept the GPU path but never find a face. Switch once.
     if (!face && !this.everSeen && this.delegate === 'GPU' && now - this.startedAt > 6000) this.useCpu();
-    if (!face) return this.onSample(null, now);
+    if (!face) return this.onSample(null, now, this.seen);
     this.everSeen = true;
 
     const w = v.videoWidth, h = v.videoHeight, f = FOCAL * Math.max(w, h);
@@ -169,21 +175,41 @@ export class HeadTracker {
       ty: -((l.y + r.y) / 2 - 0.5) * h / f,
       z: EYE_CORNERS_CM * f / span,
       eyes: [l, r],
-    }, now);
+    }, now, this.seen);
   }
 }
 
 // One Euro filter: steady when you hold still, quick when you move.
 export class OneEuro {
-  constructor(minCutoff, beta) { this.min = minCutoff; this.beta = beta; this.reset(); }
+  constructor(minCutoff, beta, speedCutoff = 1) { this.min = minCutoff; this.beta = beta; this.speed = speedCutoff; this.reset(); }
   reset() { this.x = null; this.dx = 0; }
   next(x, t) {
     if (this.x === null) { this.x = x; this.t = t; return x; }
     const dt = Math.max((t - this.t) / 1000, 1e-3);
     this.t = t;
     const k = c => 1 / (1 + 1 / (2 * Math.PI * c * dt));
-    this.dx += k(1) * ((x - this.x) / dt - this.dx);
+    this.dx += k(this.speed) * ((x - this.x) / dt - this.dx);
     this.x += k(this.min + this.beta * Math.abs(this.dx)) * (x - this.x);
     return this.x;
+  }
+}
+
+// A camera picture is already old when it arrives, and smoothing adds more delay. This carries a steady
+// movement forward to the moment the frame will be seen. Slow drift is left alone, so noise is not amplified.
+export class Predictor {
+  constructor(slow, fast, cutoff = 4) { this.slow = slow; this.fast = fast; this.cutoff = cutoff; this.reset(); }
+  reset(x = null) { this.x = x; this.v = 0; this.t = null; }
+  push(x, t) {
+    if (this.t !== null && t > this.t) {
+      const dt = (t - this.t) / 1000;
+      if (dt > .25) this.v = 0;
+      else this.v += (1 - Math.exp(-2 * Math.PI * this.cutoff * dt)) * ((x - this.x) / dt - this.v);
+    }
+    this.x = x; this.t = t;
+  }
+  at(t, extra, longest) {
+    if (this.t === null) return this.x;
+    const k = Math.min(1, Math.max(0, (Math.abs(this.v) - this.slow) / (this.fast - this.slow)));
+    return this.x + this.v * k * k * (3 - 2 * k) * Math.min(longest, Math.max(0, t - this.t + extra)) / 1000;
   }
 }

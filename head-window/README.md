@@ -44,8 +44,11 @@ covered by a hand, dark against a dark background, or edge-on. The view then hol
 
 - After editing any `.js` or `.css`, raise the `?v=` number in `index.html` and at the top of `main.js`.
   GitHub Pages lets browsers cache files for 10 minutes, and this stops old and new files mixing.
-- `dir` in `main.js`: which way the view swings. 1 is the strict geometry of a real window (the default).
-  -1 reverses an axis, like a game camera; the Reverse boxes in Calibrate do the same.
+- `dir` in `main.js`: which way the view swings. 1 is the strict geometry of a real window (the default
+  for left/right and up/down). -1 reverses an axis, like a game camera (the default for closer/farther); the Reverse boxes in Calibrate do the same.
+- Delay: the filters near the top of `main.js` smooth out jitter, and `Predictor` (`tracker.js`) carries a
+  movement forward to make up for the camera's delay. If the view overshoots, lower the 20, 40 and 130 (ms)
+  in the animation loop; if it shakes, lower the filters' second number.
 - Life size needs two real measurements: how big the screen is and how far away you are. Browsers
   reveal neither exactly, so `guessPxPerCm` (`main.js`) and `FOCAL` (`tracker.js`) are estimates.
   The Calibrate panel corrects both and remembers the result in that browser.

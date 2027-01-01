@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
-import { HeadTracker, OneEuro } from './tracker.js?v=15';
-import { loadTokyo, targets } from './scenes.js?v=15';
-import { loadCorridor } from './corridor.js?v=15';
-import { loadWorld } from './worlds.js?v=15';
+import { HeadTracker, OneEuro, Predictor } from './tracker.js?v=16';
+import { loadTokyo, targets } from './scenes.js?v=16';
+import { loadCorridor } from './corridor.js?v=16';
+import { loadWorld } from './worlds.js?v=16';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -26,11 +26,12 @@ function guessPxPerCm() {
 let pxPerCm = saved('pxPerCm', guessPxPerCm());
 // Which way the view swings. 1: the strict geometry of a real window, where leaning right shows
 // more of the left and coming closer shows more of everything. -1: the reverse, like a game camera.
-const dir = { x: saved('windowX', 1), y: saved('windowY', 1), z: saved('windowZ', 1) };
+// Closer/farther is reversed by default: coming closer zooms in.
+const dir = { x: saved('windowX', 1), y: saved('windowY', 1), z: saved('depthDir', -1) };
 let distanceFix = saved('distanceFix', 1);  // corrects for this camera's lens and your eye spacing
 const REST_Z = touch ? 32 : 60;            // assumed viewing distance until the camera measures it
 
-const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
@@ -124,12 +125,16 @@ function resize() {
 let mode = 'idle';                         // idle (slow drift) | camera | manual
 let trueEye = true;                         // life size: trust the camera's position until Recenter is pressed
 let gain = 1, rest = REST_Z, neutral = null, warmup = [], lastSeen = 0, distance = REST_Z;
-const fx = new OneEuro(1.2, 6), fy = new OneEuro(1.2, 6), fz = new OneEuro(0.6, 0.02);
+const fx = new OneEuro(1.5, 30, 3), fy = new OneEuro(1.5, 30, 3), fz = new OneEuro(.6, .1, 2);
+const ahead = { x: new Predictor(3, 12, 5), y: new Predictor(3, 12, 5), z: new Predictor(6, 20, 4) };   // cm per second
+let settle = 0;                            // until then, glide: tracking was just lost, found or reset
 let following = 'face';                     // or 'phone', when a phone is filming the screen
 function setFilters() {                     // a phone's outline is jumpier than a pair of eyes
   const p = following === 'phone';
-  fx.min = fy.min = p ? .7 : 1.2; fx.beta = fy.beta = p ? 4 : 6;
-  fz.min = p ? .35 : .6; fz.beta = p ? .012 : .02;
+  fx.min = fy.min = p ? .9 : 1.5; fx.beta = fy.beta = p ? 15 : 30;
+  fz.min = p ? .35 : .6; fz.beta = p ? .05 : .1;
+  ahead.x.slow = ahead.y.slow = p ? 6 : 3; ahead.x.fast = ahead.y.fast = p ? 20 : 12;
+  ahead.z.slow = p ? 12 : 6; ahead.z.fast = p ? 40 : 20;
   fx.reset(); fy.reset(); fz.reset();
 }
 
@@ -140,8 +145,13 @@ function cameraX() {
 }
 function recenter(absolute) {
   neutral = null; warmup = [];
+  glide();
   trueEye = absolute === true;
   if (mode !== 'idle') goal.set(0, 0, mode === 'camera' ? depth() : REST_Z);
+}
+function glide() {
+  settle = performance.now() + 500;
+  for (const a in ahead) ahead[a].reset();
 }
 // The eye's depth. Reversed, it mirrors around the distance you started from, where scale is exact.
 const depth = () => dir.z > 0 ? distance : THREE.MathUtils.clamp(rest * rest / distance, 12, 200);
@@ -150,21 +160,21 @@ function setGoal(x, y, z) {
   goal.set(THREE.MathUtils.clamp(x * g, -5 * W, 5 * W), THREE.MathUtils.clamp(y * g, -5 * H, 5 * H), z);
 }
 
-const tracker = new HeadTracker($('video'), (s, now) => {
+const tracker = new HeadTracker($('video'), (s, now, seen) => {   // seen: when the camera took the picture
   drawDots(s);
   if (!s && following === 'phone') {         // hold the view: a jump would ruin the take
     if (now - lastSeen > 2500) say('Can’t see the phone. Show its back to this camera.');
     return;
   }
   if (!s) {
-    if (now - lastSeen > 1200) { say('Looking for your face'); goal.set(0, 0, depth()); }
+    if (now - lastSeen > 1200) { say('Looking for your face'); goal.set(0, 0, depth()); glide(); }
     return;
   }
-  if (now - lastSeen > 1200) { fx.reset(); fy.reset(); fz.reset(); }
+  if (now - lastSeen > 1200) { fx.reset(); fy.reset(); fz.reset(); glide(); }
   lastSeen = now;
   say('');
-  const tx = fx.next(s.tx, now), ty = fy.next(s.ty, now);
-  distance = THREE.MathUtils.clamp(fz.next(s.z, now) * distanceFix, 12, 200);
+  const tx = fx.next(s.tx, seen), ty = fy.next(s.ty, seen);
+  distance = THREE.MathUtils.clamp(fz.next(s.z, seen) * distanceFix, 12, 200);
   if ($('calibrate').open) $('cm').textContent = Math.round(distance);
   // Camera tilt and placement vary, so wherever you first hold still counts as straight on.
   if (!neutral) {
@@ -175,8 +185,9 @@ const tracker = new HeadTracker($('video'), (s, now) => {
   }
   // Life size trusts the camera for left and right. Height stays relative: phones and laptops lean back.
   // A phone's lens is off to one side of it, so there the starting point has to be the reference.
-  if (lifeSize() && trueEye && following === 'face') return setGoal(dir.x * (cameraX() + tx * distance), dir.y * (ty - neutral[1]) * distance, depth());
-  setGoal(dir.x * (tx - neutral[0]) * distance, dir.y * (ty - neutral[1]) * distance, depth());
+  if (lifeSize() && trueEye && following === 'face') setGoal(dir.x * (cameraX() + tx * distance), dir.y * (ty - neutral[1]) * distance, depth());
+  else setGoal(dir.x * (tx - neutral[0]) * distance, dir.y * (ty - neutral[1]) * distance, depth());
+  for (const a in ahead) ahead[a].push(goal[a], seen);
 });
 
 function drawDots(s) {
@@ -300,7 +311,7 @@ $('tune').onclick = () => {
   $('calibrate').showModal();
 };
 $('px').oninput = e => { pxPerCm = +e.target.value; drawCard(); };
-for (const [id, axis, key] of [['flipx', 'x', 'windowX'], ['flipy', 'y', 'windowY'], ['flipz', 'z', 'windowZ']]) {
+for (const [id, axis, key] of [['flipx', 'x', 'windowX'], ['flipy', 'y', 'windowY'], ['flipz', 'z', 'depthDir']]) {
   $(id).checked = dir[axis] < 0;
   $(id).onchange = e => { dir[axis] = e.target.checked ? -1 : 1; save(key, dir[axis]); };
 }
@@ -354,12 +365,27 @@ document.addEventListener('visibilitychange', () => {
 /* ---- Loop ---- */
 let last = performance.now();
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const aim = eye.clone();
+// A slow frame is a late frame: give up some sharpness when the device can't keep up.
+let frames = 0, spent = 0;
+function keepUp(dt) {
+  if (dt >= .1 || !$('load').hidden) { frames = spent = 0; return; }
+  spent += dt;
+  if (++frames < 50) return;
+  const ratio = renderer.getPixelRatio();
+  if (spent / frames > 1 / 45 && ratio > 1) renderer.setPixelRatio(Math.max(1, ratio * .8));
+  frames = spent = 0;
+}
 renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (mode === 'camera') tracker.poll(now);
   else if (mode === 'idle' && !still) goal.set(Math.sin(now / 1700) * REST_Z * .28, Math.sin(now / 2600) * REST_Z * .1, REST_Z);
-  eye.lerp(goal, 1 - Math.exp(-dt * 22));  // fills in between camera frames
+  aim.copy(goal);
+  if (mode === 'camera') for (const a in ahead) aim[a] = ahead[a].at(now + 8, a === 'z' ? 40 : 20, 130) ?? goal[a];
+  aim.z = Math.max(12, aim.z);
+  eye.lerp(aim, 1 - Math.exp(-dt * (now < settle ? 10 : 60)));  // fills in between camera frames
+  keepUp(dt);
   scenes[current]?.update(dt, mode === 'camera' ? rest : REST_Z);
   applyEye();
   renderer.render(scene, camera);
@@ -369,4 +395,4 @@ addEventListener('resize', resize);
 resize();
 show(current);
 
-window.headWindow = { eye, goal, tracker, get mode() { return mode; } };   // handy in the console
+window.headWindow = { renderer, eye, goal, tracker, get mode() { return mode; } };   // handy in the console
