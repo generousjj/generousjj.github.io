@@ -251,6 +251,14 @@ def render():
         r=S.render; r.resolution_x=r.resolution_y=W; r.resolution_percentage=100; r.use_border=False; r.film_transparent=False; r.use_motion_blur=False
         y=S.cycles; y.device='CPU'; y.samples=C['spp']; y.use_adaptive_sampling=True; y.adaptive_threshold=C.get("noise",.05); y.use_denoising=True; y.denoiser='OPENIMAGEDENOISE'; y.denoising_input_passes='RGB_ALBEDO_NORMAL'; y.denoising_prefilter='FAST'
         y.sample_clamp_indirect=y.sample_clamp_indirect or 8; y.pixel_filter_type='BOX' if hasattr(y,'pixel_filter_type') else None; y.time_limit=C.get('limit',0); y.use_auto_tile=False; S.cycles.shading_system=C.get("osl",False)
+        main=S.view_layers[0]; log('layers',[(l.name,l.use,[q for q in dir(l) if q.startswith('use_pass_') and getattr(l,q)]) for l in S.view_layers])
+        for l in S.view_layers:               # extra layers and passes cost gigabytes at this size
+            l.use=l==main
+            for q in dir(l):
+                if q.startswith('use_pass_') and q!='use_pass_combined': setattr(l,q,False)
+            for q in dir(l.cycles):
+                if q.startswith('use_pass_') or q=='denoising_store_passes' or q=='pass_debug_sample_count': setattr(l.cycles,q,False)
+            while l.aovs: l.aovs.remove(l.aovs[0])
         r.use_compositing=False; r.use_sequencer=False; r.threads_mode='AUTO'
         for k,x in C.get('cycles',{}).items(): setattr(y,k,x)
         f=r.image_settings; f.media_type='IMAGE'; f.file_format='OPEN_EXR'; f.color_depth='16'; r.filepath=os.path.join(out,'atlas%d.exr'%p)
