@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
-import { HeadTracker, OneEuro } from './tracker.js?v=11';
-import { loadTokyo, targets } from './scenes.js?v=11';
-import { loadCorridor } from './corridor.js?v=11';
-import { loadWorld } from './worlds.js?v=11';
+import { HeadTracker, OneEuro } from './tracker.js?v=12';
+import { loadTokyo, targets } from './scenes.js?v=12';
+import { loadCorridor } from './corridor.js?v=12';
+import { loadWorld } from './worlds.js?v=12';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
@@ -71,7 +71,7 @@ const loaders = {                          // big scenes load the first time the
   corridor: () => loadCorridor(touch ? 0.75 : 1, p => { if (current === 'corridor') $('load').value = p; }),
   tokyo: loadTokyo,
 };
-for (const w of gallery) if (w.pages) loaders[w.id] = () => loadWorld(`./models/${w.id}/`, w.pages, touch ? 0.75 : 1, p => { if (current === w.id) $('load').value = p; });
+for (const w of gallery) if (w.pages) loaders[w.id] = () => loadWorld(`./models/${w.id}/`, w, touch ? 0.75 : 1, p => { if (current === w.id) $('load').value = p; });
 let current = 'corridor', built = null, life = true, lifeChosen = false;
 const canLife = () => !!(info().life || info().pages);
 const lifeSize = () => life && canLife();

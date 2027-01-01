@@ -7,7 +7,8 @@ import { DRACOLoader } from './lib/three/loaders/DRACOLoader.js';
 
 const OPENING = 1.5, WIDE = .9, TALL = .65;   // 'fit view': the screen becomes an opening this far ahead, half this wide and high
 
-export async function loadWorld(dir, pages, scale, onProgress) {
+// scale: real metres per scene unit. tilt, turn: degrees up and to the right that the window faces.
+export async function loadWorld(dir, { pages, scale: size = 1, tilt = 0, turn = 0 }, scale, onProgress) {
   let done = 0;
   const tick = p => p.then(v => { onProgress(++done / (pages + 1)); return v; });
   const texture = async i => {
@@ -28,6 +29,7 @@ export async function loadWorld(dir, pages, scale, onProgress) {
     ...Array.from({ length: pages }, (_, i) => tick(texture(i)))]);
   draco.dispose();
   const room = new THREE.Group();
+  room.rotation.set(-tilt * Math.PI / 180, turn * Math.PI / 180, 0);
   gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(o => {
     if (!o.isMesh) return;
@@ -44,7 +46,7 @@ export async function loadWorld(dir, pages, scale, onProgress) {
     build(W, H, px, lifeSize) {
       life = lifeSize;
       k = life ? 100 : Math.max(W / (2 * WIDE), H / (2 * TALL));
-      room.scale.setScalar(k);
+      room.scale.setScalar(k * size);
       return g;
     },
     update(dt, rest) {

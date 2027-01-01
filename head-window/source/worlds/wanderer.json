@@ -1,1 +1,1 @@
-{"spp":12,"size":4096,"pages":1,"fill":0.6,"sky":400,"air":[[0,0,0],[-0.5,0,0],[0.5,0,0],[-1,0.3,0],[1,0.3,0],[0,0.7,0],[0,1.5,-1]],"cycles":{"volume_bounces":0,"max_bounces":4},"tris":300000}
+{"spp": 12, "size": 4096, "pages": 1, "fill": 0.6, "sky": 400, "air": [[0, 0, 0], [-0.5, 0, 0], [0.5, 0, 0], [-1, 0.3, 0], [1, 0.3, 0], [0, 0.7, 0], [0, 1.5, -1]], "cycles": {"volume_bounces": 0, "max_bounces": 4}, "tris": 450000, "skyblur": 16, "exposure": 0.7, "skyfrom": 396, "unit": 5}

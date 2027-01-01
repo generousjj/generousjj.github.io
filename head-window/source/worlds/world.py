@@ -9,7 +9,8 @@ def log(*a): print('%5.0fs'%(time.time()-T0),*a,flush=True)
 here=os.path.dirname(os.path.abspath(__file__))
 blend,out,cfg,stage=sys.argv[-4:]
 C=dict(scene=None,eye=None,yaw=None,frame=None,box=[.8,.45,.8],back=.6,fov=[62,48],skip=[],skipobj=[],tris=260000,pages=2,size=4096,spp=48,exposure=0,rays=16,sky=300,dist=1e9)
-C.update(json.load(open(cfg)))
+C.update(json.load(open(cfg)))     # unit: scene units per real metre
+if C.get('air'): C['air']=[[x*C.get('unit',1) for x in o] for o in C['air']]
 os.makedirs(out,exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=blend,load_ui=False,use_scripts=False)
 S=bpy.data.scenes[C['scene']] if C['scene'] else bpy.context.scene
@@ -86,17 +87,17 @@ def geo():
     log('see-through',[k for k,x in clear.items() if x]); log('scene',len(names),'objects',len(I),'triangles')
     def seen(V,I,rounds):
         sc=rtcs.EmbreeScene(); TriangleMesh(sc,V[I].astype(np.float32))
-        rng=np.random.default_rng(1); hit=np.zeros(len(I),bool); b=C['box']
+        rng=np.random.default_rng(1); hit=np.zeros(len(I),bool); u_=C.get('unit',1); b=[x*u_ for x in C['box']]
         for k in range(rounds):
             n=1_000_000
-            e=eye+(rng.uniform(-1,1,(n,1))*b[0])*R+(rng.uniform(-1,1,(n,1))*b[1])*U+(rng.uniform(-C['back'],b[2],(n,1)))*F
+            e=eye+(rng.uniform(-1,1,(n,1))*b[0])*R+(rng.uniform(-1,1,(n,1))*b[1])*U+(rng.uniform(-C['back']*u_,b[2],(n,1)))*F
             tx,ty=np.tan(np.radians(C['fov']))
             # even over angle, so the sides get as many rays as the middle
             ax=np.radians(rng.uniform(-C['fov'][0],C['fov'][0],n)); ay=np.radians(rng.uniform(-C['fov'][1],C['fov'][1],n))
             d=F+np.tan(ax)[:,None]*R+(np.tan(ay)/np.cos(ax))[:,None]*U; d/=np.linalg.norm(d,axis=1)[:,None]
             if k%3==2: # 'fit view' looks from further back, through a wide opening 1.5 m ahead
-                e=eye-rng.uniform(.3,4,(n,1))*F+rng.uniform(-1.6,1.6,(n,1))*R+rng.uniform(-.9,.9,(n,1))*U
-                t=eye+1.5*F+rng.uniform(-1.3,1.3,(n,1))*R+rng.uniform(-.9,.9,(n,1))*U; d=t-e; d/=np.linalg.norm(d,axis=1)[:,None]; e=t
+                e=eye+u_*(-rng.uniform(.3,4,(n,1))*F+rng.uniform(-1.6,1.6,(n,1))*R+rng.uniform(-.9,.9,(n,1))*U)
+                t=eye+u_*(1.5*F+rng.uniform(-1.3,1.3,(n,1))*R+rng.uniform(-.9,.9,(n,1))*U); d=t-e; d/=np.linalg.norm(d,axis=1)[:,None]; e=t
             q=sc.run(e.astype(np.float32),d.astype(np.float32),query='INTERSECT'); q=q[q>=0]; hit[q]=True
         return hit
     hit=seen(V,I,C['rays'])
@@ -135,7 +136,7 @@ def geo():
     log('thinned',len(I))
     # a distant dome carries the sky
     if C['sky']:
-        nu,nv=48,24;uu=np.radians(np.linspace(-95,95,nu+1));vv=np.radians(np.linspace(-60,88,nv+1))
+        nu,nv=64,32;uu=np.radians(np.linspace(-95,95,nu+1));vv=np.radians(np.linspace(-60,88,nv+1))
         g=np.array([[F*np.cos(y)*np.cos(x)+R*np.cos(y)*np.sin(x)+U*np.sin(y) for x in uu] for y in vv]).reshape(-1,3)*C['sky']+eye
         q=np.arange(nu*nv);a=q//nu*(nu+1)+q%nu;t=np.concatenate([np.c_[a,a+1,a+nu+2],np.c_[a,a+nu+2,a+nu+1]])
         skyV,skyI=g,t
@@ -171,7 +172,6 @@ def geo():
     groups=[]
     for s in np.unique(sh):
         t=I[sh==s]; u,inv=np.unique(t,return_inverse=True); groups.append((V[u],inv.reshape(-1,3),1.6**(s//4+.5)/weight[s%4]))
-    if C['sky']: groups.append((skyV,skyI,C['sky']*C.get('skyshare',5.)))
     co=xatlas.ChartOptions(); co.max_iterations=1; co.max_cost=3.
     po=xatlas.PackOptions(); po.padding=5; po.bilinear=True; po.resolution=W; po.max_chart_size=W-16; po.bruteForce=False
     area=sum(.5*np.linalg.norm(np.cross((v[t[:,1]]-v[t[:,0]])/k,(v[t[:,2]]-v[t[:,0]])/k),axis=1).sum() for v,t,k in groups)
@@ -192,10 +192,14 @@ def geo():
             f=ix[pages_of[ix[:,0]]==p]
             if len(f): pages[p].append((v[vm],uv,f))
     save={}
+    if C['sky']: pages.append(None)          # the sky is one seamless piece on a small page of its own
     for p,L in enumerate(pages):
         pos=np.full((W*W,3),np.nan,np.float32);best=np.full(W*W,1e9,np.float32);o=0;vv=[];uu=[];ff=[]
-        for v,uv,f in L:
+        for v,uv,f in L or []:
             used,inv=np.unique(f,return_inverse=True); f2=inv.reshape(-1,3); vv.append(v[used]);uu.append(uv[used]*[at.width,at.height]);ff.append(f2+o);o+=len(used)
+        if L is None:
+            g=np.stack(np.meshgrid(np.linspace(0,W//2,nu+1),np.linspace(W//4,0,nv+1)),-1).reshape(-1,2)
+            vv,uu,ff=[skyV],[g],[skyI]
         vv=np.concatenate(vv);uu=np.concatenate(uu);ff=np.concatenate(ff)
         a=np.ascontiguousarray(uu[ff].reshape(-1),np.float32);q=np.ascontiguousarray(vv[ff].reshape(-1),np.float32)
         lib.rast(len(ff),a.ctypes.data_as(fp),q.ctypes.data_as(fp),W,ctypes.c_float(4.),pos.ctypes.data_as(fp),best.ctypes.data_as(fp))
@@ -215,6 +219,7 @@ def geo():
         im=bpy.data.images.new('p%d'%p,W,W,alpha=True,float_buffer=True); im.colorspace_settings.name='Non-Color'; im.alpha_mode='CHANNEL_PACKED'
         im.pixels.foreach_set(img.reshape(-1)); im.filepath_raw=os.path.join(out,'pos%d.exr'%p); im.file_format='OPEN_EXR'; im.save()
         np.save(os.path.join(out,'in%d.npy'%p),core.reshape(W,W))
+        if L is None: save['sky']=p
         save.update({'v%d'%p:vv,'u%d'%p:uu/W,'f%d'%p:ff})
     np.savez(os.path.join(out,'geo.npz'),eye=eye,yaw=yaw,n=len(pages),**save)
     log('done geo')
