@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './lib/three/environments/RoomEnvironment.js';
-import { HeadTracker, OneEuro } from './tracker.js';
-import { loadTokyo, targets } from './scenes.js';
-import { loadCorridor } from './corridor.js';
+import { HeadTracker, OneEuro } from './tracker.js?v=6';
+import { loadTokyo, targets } from './scenes.js?v=6';
+import { loadCorridor } from './corridor.js?v=6';
 
 const $ = id => document.getElementById(id);
 const touch = matchMedia('(pointer: coarse)').matches;
