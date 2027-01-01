@@ -25,9 +25,20 @@ Then open http://localhost:8000. Opening `index.html` directly will not work.
 - `corridor.js` shows the abandoned corridor. It is real 3D geometry whose sunlight was path-traced
   once in Blender and baked into the textures, so phones only have to draw plain images.
   Puddles are a mirrored copy of the room seen through wet patches of floor.
+- `worlds.js` shows the gallery scenes that were converted from Blender files. Each is a mesh whose
+  textures already contain its materials and light, seen from around one viewpoint.
 - `scenes.js` holds the Tokyo and Targets scenes. It lays scenes out in centimetres. `z = 0` is the glass, negative is behind it, positive sticks out.
 
-To add a world, load another `.glb` in `scenes.js` the way `loadTokyo` does.
+To add a world, add a line to `gallery` in `main.js`. For a plain `.glb`, load it in `scenes.js` the way
+`loadTokyo` does. For a Blender scene, see *Converting a Blender scene* below.
+
+## Filming it
+
+Open the page on a laptop or desktop, turn on the camera and choose **Follow phone**. The webcam then tracks
+the back of the phone you are filming with instead of your face, so the picture is right for the phone's lens.
+Hold the phone upright and centred, press **Recenter**, and start recording. The controls hide after 4 seconds;
+move the mouse to bring them back. It uses MediaPipe's object detector, which can lose a phone that is mostly
+covered by a hand, dark against a dark background, or edge-on. The view then holds still until it is found.
 
 ## Things to tune
 
@@ -49,7 +60,22 @@ because a flat screen can't show each eye a different picture.
 `build.py` + `bake.py` (scene and light), `comp.py` (denoise and tone), `geo.py` (geometry).
 They are working scripts with paths from the machine they ran on, so expect to adjust those.
 
+## Converting a Blender scene
+
+`source/worlds/` (needs `pip install bpy embreex xatlas fast-simplification scipy pillow`, and `rast.c` built as a
+shared library) works on most scenes without changing them. It keeps only surfaces visible from around a
+viewpoint, unwraps them, then renders the textures with a custom Cycles camera that fires each texel's
+rays from the eye at that point. `run.sh name scene.blend` does everything; `name.json` holds the settings.
+
 ## Credits
+
+- Classroom by Christophe Seux, CC0
+- Apartment ("Archiviz") by Marek Moravec, bed model by Lech Sokolowski, CC0
+- Lone Monk by Carlo Bergonzini / Monorender, CC BY
+- Barcelona Pavilion by Hamza Cheggour / eMirage, base model and textures by Claudio Andres, after
+  the building by Ludwig Mies van der Rohe; Creative Commons, free for commercial and personal use
+- Wanderer by Daniel Bystedt, CC BY-SA. The converted version in `models/wanderer/` is under the same licence.
+- Apartment is in the gallery; the other four are being converted. All come from the [Blender demo files](https://www.blender.org/download/demo-files/), converted as described above.
 
 - Corridor materials and props from [Poly Haven](https://polyhaven.com), CC0
 - [Littlest Tokyo](https://www.artstation.com/glenatron) by Glen Fox, CC BY 4.0
